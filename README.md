@@ -114,3 +114,15 @@ sudo /home/claude/agenti/home-assistant/my_home_server/install-system.sh
 Rilanciato più avanti (dopo modifiche al codice) riavvia e verifica soltanto, senza toccare i dati.
 Tornare ai vecchi servizi: `sudo ./install-system.sh --rollback` (i dati raccolti nel frattempo restano
 solo in `my_home_server/data/`).
+
+## Dominio (internet tramite cloudflared)
+Il servizio è pubblicato su **https://home.abramo.cloud** attraverso il tunnel cloudflared già presente sulla
+macchina (tunnel "angelario", `/etc/cloudflared/config.yml`, servizio `cloudflared`), con una regola
+`home.abramo.cloud -> http://localhost:9000`. Tutto con un comando (dopo aver creato almeno un utente):
+```sh
+sudo ./setup-domain.sh            # oppure: sudo ./setup-domain.sh altro.nome.abramo.cloud
+```
+Crea il record DNS, aggiunge la regola al tunnel (backup `config.yml.bak-*`), riavvia cloudflared e verifica che da
+internet `/api/health` risponda e i dati chiedano il login. Imposta anche `MHS_PUBLIC_URL` in `server.env`.
+Togliere la pubblicazione: rimuovere le 4 righe di `home.abramo.cloud` da `/etc/cloudflared/config.yml`,
+`sudo systemctl restart cloudflared` e cancellare il record DNS dal pannello Cloudflare.
