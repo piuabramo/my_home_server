@@ -66,6 +66,8 @@ cd ~/agenti/home-assistant/my_home_server
 - Login riusciti e falliti nel log del servizio (`journalctl -u my-home-server`).
 
 ## API
+Riferimento completo per client (app Android `my_home_app`): **[API.md](API.md)**.
+
 Tutte in GET, JSON, con login (cookie o `Authorization: Bearer`). Senza: `401`.
 `from`/`to` = epoch in secondi. Elenco completo: `GET /api`.
 
