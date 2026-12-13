@@ -45,28 +45,35 @@ rollback() {
   info "I dati raccolti da $UNIT nel frattempo restano in $DIR/data"
 }
 
-# Verifica: il servizio risponde, i worker sono vivi, le letture sono recenti.
+# Verifica: il servizio risponde e i worker sono vivi (/api/health, pubblico), le letture sono recenti
+# (lette direttamente dai DB: le altre API richiedono il login).
 # Esce con 1 solo se il servizio non risponde o un worker è fermo; dati vecchi = solo avviso.
 check() {
   as_user "$PY" - "$PORT" <<'EOF'
-import json, sys, time, urllib.request
+import json, sqlite3, sys, time, urllib.request
+import common
 port = sys.argv[1]
-get = lambda p, t: json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}{p}", timeout=t))
+
+def last(db, cols):
+    c = sqlite3.connect(f"file:{common.data_path(db)}?mode=ro", uri=True, timeout=10)
+    try:
+        return c.execute(f"SELECT ts, {cols} FROM samples ORDER BY ts DESC LIMIT 1").fetchone() or (0, None)
+    finally:
+        c.close()
+
 deadline, err = time.time() + 60, "nessuna risposta"
 while time.time() < deadline:
     try:
-        h = get("/api/health", 3)
-        if not h["ok"]:
-            err = "worker fermi: " + ", ".join(n for n, ok in h["workers"].items() if not ok)
+        if not json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=3))["ok"]:
+            err = "uno o più worker fermi"
             time.sleep(2); continue
-        s = get("/api/summary", 15)
-        v, f = s.get("voltage") or {}, (s.get("ftv") or {}).get("last") or {}
-        av, af = time.time() - (v.get("ts") or 0), time.time() - (f.get("ts") or 0)
+        v, f = last("voltage/voltage.db", "voltage"), last("ftv/ftv.db", "pac")
+        av, af = time.time() - v[0], time.time() - f[0]
         if (av > 15 or af > 120) and time.time() < deadline - 30:
             time.sleep(2); continue          # attende le prime letture
-        print(f"    servizio attivo, worker: {', '.join(h['workers'])}")
-        print(f"    tensione: {v.get('voltage')} V, letta {av:.0f} s fa" + ("  <-- ATTENZIONE: Shelly non risponde?" if av > 15 else ""))
-        print(f"    fotovoltaico: {f.get('pac')} W ({f.get('status_txt')}), letto {af:.0f} s fa" + ("  <-- ATTENZIONE: inverter non risponde?" if af > 120 else ""))
+        print("    servizio attivo, tutti i worker in funzione")
+        print(f"    tensione: {v[1]} V, letta {av:.0f} s fa" + ("  <-- ATTENZIONE: Shelly non risponde?" if av > 15 else ""))
+        print(f"    fotovoltaico: {f[1]} W, letto {af:.0f} s fa" + ("  <-- ATTENZIONE: inverter non risponde?" if af > 120 else ""))
         sys.exit(0)
     except Exception as e:
         err = str(e)
@@ -135,6 +142,10 @@ say "Verifica"
 if check; then
   IP="$(hostname -I 2>/dev/null | cut -d' ' -f1)"
   say "Fatto. Interfaccia: http://${IP:-localhost}:$PORT/   API: http://${IP:-localhost}:$PORT/api"
+  if ! as_user "$PY" -c "import auth, sys; sys.exit(0 if auth.has_users() else 1)"; then
+    info "ATTENZIONE: nessun utente, l'interfaccia non è accessibile. Crealo con:"
+    info "  cd $DIR && sudo -u $USR .venv/bin/python auth.py user add NOME"
+  fi
   info "log:            journalctl -u $UNIT -f"
   info "tornare indietro: sudo $0 --rollback"
 else

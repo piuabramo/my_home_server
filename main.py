@@ -12,6 +12,7 @@ Un solo processo che contiene:
     /                  pagina unica a schede (web/index.html)
     /voltage/ /ftv/    pagine delle singole sezioni (caricate dalle schede)
     /api/...           API JSON, vedi GET /api
+    /login             accesso (tutto il resto richiede login: cookie di sessione o token Bearer, vedi auth.py)
 
 Se un worker termina per un errore, il processo si ferma con codice 1 e systemd lo riavvia."""
 import json
@@ -21,9 +22,11 @@ import signal
 import sys
 import threading
 import time
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
+import auth
 import common
 import ftv.api
 import ftv.archive
@@ -57,7 +60,9 @@ PAGES = {  # percorso -> (file in web/, content-type)
 }
 API_INDEX = {
     "summary": "GET /api/summary — ultima tensione, potenza FTV e produzione di oggi",
-    "health": "GET /api/health — stato dei worker",
+    "health": "GET /api/health — stato del servizio (pubblico: solo ok)",
+    "me": "GET /api/me — utente autenticato",
+    "auth": "browser: login su /login (cookie di sessione); app: intestazione Authorization: Bearer <token>",
     "voltage": {
         "stats": "GET /api/voltage/stats?from&to (epoch s, default ultima ora)",
         "series": "GET /api/voltage/series?from&to&points",
@@ -84,26 +89,39 @@ threads = {}
 
 # ---------- HTTP ----------
 
+PUBLIC = {"/login", "/manifest.webmanifest", "/icon.svg", "/api/health"}  # accessibili senza login
+
+
+def safe_next(n):
+    """Solo percorsi interni dopo il login (niente redirect verso altri siti)."""
+    return n if n.startswith("/") and not n.startswith("//") and "\\" not in n else "/"
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MyHomeServer/1.0"
+    user = via = None
 
     def log_message(self, *a):
         pass
 
-    def _cors(self):
-        # Solo lettura da altre origini (my_home_app); il POST resta riservato alla stessa origine.
-        self.send_header("Access-Control-Allow-Origin", "*")
+    def end_headers(self):  # intestazioni di sicurezza su ogni risposta
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "same-origin")
+        super().end_headers()
 
-    def send_json(self, code, body):
-        self.send_body(code, json.dumps(body).encode(), "application/json")
+    # ----- risposte -----
 
-    def send_body(self, code, body, ctype):
+    def send_json(self, code, body, headers=()):
+        self.send_body(code, json.dumps(body).encode(), "application/json", headers)
+
+    def send_body(self, code, body, ctype, headers=()):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        if self.path.startswith("/api/"):
-            self._cors()
+        for k, v in headers:
+            self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -112,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/csv; charset=utf-8")
         self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
-        self._cors()
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         if self.command == "HEAD":
             return
@@ -120,11 +138,71 @@ class Handler(BaseHTTPRequestHandler):
         for c in chunks:
             self.wfile.write(c.encode())
 
-    def redirect(self, location):
-        self.send_response(301)
+    def redirect(self, location, code=303, headers=()):
+        self.send_response(code)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        for k, v in headers:
+            self.send_header(k, v)
         self.end_headers()
+
+    def page(self, name, ctype="text/html; charset=utf-8"):
+        with open(os.path.join(WEB, name), "rb") as f:
+            self.send_body(200, f.read(), ctype)
+
+    # ----- richiesta -----
+
+    def client_ip(self):
+        ip = self.client_address[0]
+        if ip in ("127.0.0.1", "::1"):  # cloudflared gira sulla stessa macchina: IP reale nell'intestazione
+            ip = self.headers.get("CF-Connecting-IP", ip)
+        return ip
+
+    def is_https(self):
+        return (self.headers.get("X-Forwarded-Proto") == "https"
+                or '"https"' in self.headers.get("Cf-Visitor", ""))
+
+    def cookie(self, name):
+        c = SimpleCookie()
+        try:
+            c.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            return None
+        return c[name].value if name in c else None
+
+    def same_origin(self):
+        """Protezione CSRF per le richieste che modificano qualcosa con il cookie di sessione."""
+        src = self.headers.get("Origin") or self.headers.get("Referer")
+        if not src:
+            return False
+        host = urlparse(src).netloc
+        return bool(host) and host in (self.headers.get("Host"), self.headers.get("X-Forwarded-Host"))
+
+    def authenticate(self):
+        h = self.headers.get("Authorization", "")
+        if h.startswith("Bearer "):
+            r = auth.check_token(h[7:].strip())
+            if r:
+                self.user, self.via = r[0], "token"
+        else:
+            u = auth.check_session(self.cookie(auth.COOKIE))
+            if u:
+                self.user, self.via = u, "session"
+        return self.user is not None
+
+    def deny(self, path):
+        if path.startswith("/api/"):
+            return self.send_json(401, {"error": "autenticazione richiesta"},
+                                  [("WWW-Authenticate", 'Bearer realm="my_home_server"')])
+        nxt = self.path if self.path.startswith("/") else "/"
+        self.redirect("/login?next=" + quote(nxt, safe=""))
+
+    def read_body(self, limit):
+        n = int(self.headers.get("Content-Length", 0))
+        if n > limit:
+            raise ValueError("richiesta troppo grande")
+        return self.rfile.read(n)
 
     def _dispatch(self, fn):
         try:
@@ -148,27 +226,31 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._dispatch(self._post)
 
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self._cors()
-        self.send_header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-        self.send_header("Access-Control-Max-Age", "86400")
-        self.end_headers()
+    # ----- GET -----
 
     def _get(self):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         path = "/" if u.path == "/index.html" else u.path
+        authed = self.authenticate()
+        if path == "/login":
+            if authed and self.via == "session":
+                return self.redirect(safe_next(q.get("next", ["/"])[0]))
+            return self.page("login.html")
+        if path == "/api/health":
+            return self.send_json(200, health(detail=authed))
+        if path in PUBLIC and path in PAGES:
+            return self.page(*PAGES[path])
+        if not authed:
+            return self.deny(path)
         if path in PAGES:
-            name, ctype = PAGES[path]
-            with open(os.path.join(WEB, name), "rb") as f:
-                return self.send_body(200, f.read(), ctype)
+            return self.page(*PAGES[path])
         if path.rstrip("/") in ("/voltage", "/ftv"):
-            return self.redirect(path.rstrip("/") + "/")
+            return self.redirect(path.rstrip("/") + "/", 301)
         if path in ("/api", "/api/"):
             return self.send_json(200, API_INDEX)
-        if path == "/api/health":
-            return self.send_json(200, health())
+        if path == "/api/me":
+            return self.send_json(200, {"user": self.user, "via": self.via})
         if path == "/api/summary":
             return self.send_json(200, summary())
         parts = path.split("/")  # ['', 'api', sezione, route]
@@ -177,20 +259,59 @@ class Handler(BaseHTTPRequestHandler):
                 return
         self.send_json(404, {"error": "not found"})
 
+    # ----- POST -----
+
     def _post(self):
-        parts = urlparse(self.path).path.split("/")
+        path = urlparse(self.path).path
+        if path == "/login":
+            return self._login()
+        if path == "/logout":
+            if not self.same_origin():
+                return self.send_json(403, {"error": "origine non consentita"})
+            auth.delete_session(self.cookie(auth.COOKIE))
+            return self.redirect("/login?out=1", headers=[("Set-Cookie", self._cookie("", 0))])
+        if not self.authenticate():
+            return self.deny(path)
+        if self.via == "session" and not self.same_origin():
+            return self.send_json(403, {"error": "origine non consentita"})
+        parts = path.split("/")
         if len(parts) == 4 and parts[1] == "api" and parts[2] == "ftv":
-            n = int(self.headers.get("Content-Length", 0))
-            if n > 20000:
-                raise ValueError("richiesta troppo grande")
-            if ftv.api.handle_post(self, parts[3], self.rfile.read(n)):
+            if ftv.api.handle_post(self, parts[3], self.read_body(20000)):
+                log.info("Impostazioni elettrodomestici salvate da %s", self.user)
                 return
         self.send_json(404, {"error": "not found"})
 
+    def _cookie(self, value, max_age):
+        return (f"{auth.COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax"
+                + ("; Secure" if self.is_https() else ""))
 
-def health():
-    return {"ok": all(t.is_alive() for t in threads.values()), "started": STARTED,
-            "workers": {n: t.is_alive() for n, t in threads.items()}}
+    def _login(self):
+        form = parse_qs(self.read_body(4096).decode("utf-8", "replace"))
+        nxt = safe_next(form.get("next", ["/"])[0])
+        back = "/login?next=" + quote(nxt, safe="")
+        if not self.same_origin():
+            return self.redirect(back + "&e=origin")
+        ip = self.client_ip()
+        wait = auth.limiter.wait(ip)
+        if wait:
+            return self.redirect(back + f"&e=wait&s={wait}")
+        name = form.get("user", [""])[0].strip()[:64]
+        if name and auth.verify_user(name, form.get("password", [""])[0]):
+            auth.limiter.ok(ip)
+            tok = auth.create_session(name, ip, self.headers.get("User-Agent"))
+            log.info("Login di %s da %s", name, ip)
+            return self.redirect(nxt, headers=[("Set-Cookie", self._cookie(tok, auth.SESSION_S))])
+        auth.limiter.fail(ip)
+        log.warning("Login fallito per %r da %s", name, ip)
+        self.redirect(back + "&e=1")
+
+
+def health(detail=False):
+    """Pubblico: solo ok; con login anche il dettaglio dei worker."""
+    out = {"ok": all(t.is_alive() for t in threads.values())}
+    if detail:
+        out.update(started=STARTED, workers={n: t.is_alive() for n, t in threads.items()})
+    return out
 
 
 def summary():
@@ -233,6 +354,8 @@ def main():
     # crea DB e schemi prima di avviare i thread (i lettori aprono in sola lettura)
     voltage.db.connect().close()
     ftv.db.connect().close()
+    if not auth.has_users():
+        log.warning("Nessun utente configurato: nessuno può accedere. Crealo con: .venv/bin/python auth.py user add NOME")
 
     srv = ThreadingHTTPServer((BIND, common.PORT), Handler)
     srv.daemon_threads = True

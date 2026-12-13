@@ -50,7 +50,11 @@ def send(cfg, text):
 
 
 def local_url(path=""):
-    """Indirizzo dell'interfaccia nella rete di casa (per i link nei messaggi)."""
+    """Indirizzo dell'interfaccia per i link nei messaggi: MHS_PUBLIC_URL (es. il dominio del tunnel)
+    se impostato, altrimenti l'indirizzo nella rete di casa."""
+    public = os.environ.get("MHS_PUBLIC_URL", "").rstrip("/")
+    if public:
+        return f"{public}/{path}"
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("192.168.178.1", 80))

@@ -1,22 +1,25 @@
 # my_home_server
 Un unico servizio per la domotica di casa: unisce **voltage_meter** (tensione di rete) e **ftv_meater**
 (fotovoltaico) in **un solo processo, su una sola porta (9000)**, con una pagina web a schede e un'API JSON
-pensata anche per `my_home_app`. Solo libreria standard Python.
+pensata anche per `my_home_app`. Solo libreria standard Python. **Tutto richiede il login** (vedi "Accesso"),
+anche dalla rete di casa: il servizio è pensato per essere raggiungibile da internet tramite tunnel cloudflared.
 
 ## Struttura
 ```
 main.py              punto d'ingresso: server HTTP + worker (thread) + arresto ordinato
 common.py            configurazione comune (porta, cartella dati) e helper Telegram
+auth.py              utenti, sessioni, token API, limiti ai tentativi + comandi di gestione
 migrate_data.py      copia i dati dai vecchi servizi in data/
 voltage/             sezione tensione (Shelly PM Mini Gen3 192.168.178.96, CEI EN 50160)
   db.py collector.py notifier.py api.py
 ftv/                 sezione fotovoltaico (Fronius Primo 192.168.178.35, previsioni Open-Meteo)
   db.py collector.py archive.py forecast.py calibrate.py planner.py fronius.py weather.py solar.py api.py
   appliances.json    impostazioni predefinite degli elettrodomestici
-web/                 index.html (pagina a schede), voltage.html, ftv.html, manifest + icona (PWA "Casa")
-data/                voltage/voltage.db, voltage/notifier_state.json, ftv/ftv.db, ftv/model.json,
+web/                 index.html (pagina a schede), login.html, voltage.html, ftv.html, manifest + icona (PWA "Casa")
+data/                auth.db (utenti, sessioni, token; permessi 600), voltage/voltage.db, voltage/notifier_state.json, ftv/ftv.db, ftv/model.json,
                      ftv/appliances.json (impostazioni salvate dalla pagina)   — non versionata
 telegram.env         TELEGRAM_TOKEN / TELEGRAM_CHAT_ID, un solo bot per tutte le notifiche — non versionato
+server.env           facoltativo, variabili per il servizio (es. MHS_PUBLIC_URL) — non versionato, vedi server.env.example
 systemd/             unità my-home-server.service (installata da install-system.sh)
 ```
 
@@ -36,22 +39,53 @@ e systemd lo riavvia.
 Le pagine delle sezioni usano percorsi relativi (`../api/voltage/...`) e non si aggiornano mentre la loro
 scheda è nascosta.
 
+## Accesso
+Più utenti, ognuno con la sua password; si gestiscono da terminale, come proprietario della cartella:
+```sh
+cd ~/agenti/home-assistant/my_home_server
+.venv/bin/python auth.py user add NOME                    # crea un utente (chiede la password, min 10 caratteri)
+.venv/bin/python auth.py user passwd NOME                 # cambia password e chiude le sue sessioni
+.venv/bin/python auth.py user del NOME                    # elimina utente con sessioni e token
+.venv/bin/python auth.py user list
+.venv/bin/python auth.py token add telefono-NOME --user NOME   # token per my_home_app (mostrato una sola volta)
+.venv/bin/python auth.py token list | token del NOME_TOKEN
+.venv/bin/python auth.py sessions clear [NOME]            # es. telefono perso
+```
+- **Browser**: pagina `/login`, poi cookie di sessione (`HttpOnly`, `SameSite=Lax`, `Secure` quando arriva in
+  HTTPS dal tunnel) valido 30 giorni e rinnovato con l'uso (`MHS_SESSION_DAYS`). Il DB conserva solo lo SHA-256.
+  Pulsante "Esci" in alto a destra.
+- **my_home_app** (app nativa): intestazione `Authorization: Bearer mhs_...`, un token per dispositivo,
+  revocabile. Nessun CORS: non serve alle app native.
+- Pubblici senza login solo `/login`, manifest, icona e `/api/health` (che senza login dice solo `{"ok": true}`).
+- Password con hash scrypt; stesso tempo di risposta per utenti esistenti e no.
+- Tentativi: dopo 5 errori dallo stesso IP attesa di 30 s che raddoppia a ogni errore (max 1 h); con 50 errori
+  in 15 min da tutti gli IP il login si blocca per 15 min (le sessioni già aperte continuano a funzionare).
+  Dietro il tunnel l'IP è quello reale del visitatore (`CF-Connecting-IP`, considerato solo se la richiesta
+  arriva da cloudflared sulla stessa macchina).
+- Login, logout e salvataggio impostazioni dal browser accettati solo dalla stessa origine (protezione CSRF).
+- Login riusciti e falliti nel log del servizio (`journalctl -u my-home-server`).
+
 ## API
-Tutte in GET, JSON, `Access-Control-Allow-Origin: *` (lettura da `my_home_app` anche da un'altra origine).
+Tutte in GET, JSON, con login (cookie o `Authorization: Bearer`). Senza: `401`.
 `from`/`to` = epoch in secondi. Elenco completo: `GET /api`.
 
 | Endpoint | |
 |---|---|
 | `/api/summary` | ultima tensione, ultima potenza FTV con stato, produzione di oggi |
-| `/api/health` | stato dei worker |
+| `/api/health` | stato del servizio (pubblico: solo `ok`; con login anche i worker) |
+| `/api/me` | utente autenticato e modalità (`session` o `token`) |
 | `/api/voltage/stats`, `series`, `compliance`, `events`, `export.csv` | come nel vecchio voltage_meter (default ultima ora) |
 | `/api/ftv/stats`, `series`, `energy`, `events`, `status`, `forecast`, `appliances`, `export.csv` | come nel vecchio ftv_meater (default ultime 24 h) |
 | `POST /api/ftv/appliances` | salva le impostazioni degli elettrodomestici (unica scrittura; nessun dispositivo comandato) |
 
-Errori: 400 `{"error": ...}` per parametri non validi, 404 per percorsi sconosciuti, 503 se il DB manca.
+Errori: 400 `{"error": ...}` per parametri non validi, 401 senza login, 403 origine non consentita,
+404 per percorsi sconosciuti, 503 se il DB manca.
 
 ## Configurazione (variabili d'ambiente, tutte facoltative)
-`MHS_PORT` (9000), `MHS_BIND` (0.0.0.0), `MHS_DATA` (./data), `MHS_TELEGRAM_ENV` (./telegram.env);
+Per il servizio systemd vanno in `server.env` (vedi `server.env.example`).
+`MHS_PORT` (9000), `MHS_BIND` (0.0.0.0), `MHS_DATA` (./data), `MHS_TELEGRAM_ENV` (./telegram.env),
+`MHS_PUBLIC_URL` (indirizzo nei link Telegram, es. `https://casa.tuodominio.it`; default IP di casa:9000),
+`MHS_SESSION_DAYS` (30);
 come prima: `VM_SHELLY`, `VM_COMMIT_EVERY`, `FTV_HOST`, `FTV_DEVICE`, `FTV_INTERVAL`, `FTV_ARCHIVE_EVERY`,
 `FTV_LAT`, `FTV_LON`, `FTV_NOTIFY_MORNING`, `FTV_NOTIFY_EVENING`.
 
