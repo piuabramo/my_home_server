@@ -65,9 +65,18 @@ come prima: `VM_SHELLY`, `VM_COMMIT_EVERY`, `FTV_HOST`, `FTV_DEVICE`, `FTV_INTER
 ```
 
 ## Installazione / passaggio dai vecchi servizi
-`sudo ./install-system.sh`. Se trova `voltage-meter` e `ftv-meater` installati li ferma, copia i loro dati
-aggiornati in `data/` (`migrate_data.py --force --with-telegram`), li disabilita (le unità restano come
-`*.service.disabled`, le vecchie cartelle restano intatte come backup) e avvia `my-home-server`.
-Tornare indietro: `sudo systemctl disable --now my-home-server`, rinominare le due unità `.disabled` e
-`sudo systemctl daemon-reload && sudo systemctl enable --now voltage-meter ftv-meater` (i dati raccolti nel
-frattempo restano solo in `my_home_server/data/`).
+Un solo comando, da un terminale vero (SSH: `sudo` deve poter chiedere la password):
+```sh
+sudo /home/claude/agenti/home-assistant/my_home_server/install-system.sh
+```
+1. controlla codice, ambiente Python e porta 9000 (se qualcosa non va esce senza cambiare nulla);
+2. ferma `voltage-meter` e `ftv-meater`;
+3. copia i loro dati aggiornati in `data/` e `telegram.env` (`migrate_data.py --force --with-telegram`);
+4. li disabilita (unità conservate come `*.service.disabled`, vecchie cartelle intatte come backup);
+5. installa e avvia `my-home-server`;
+6. verifica che risponda e che arrivino letture di tensione e FTV; se il servizio non parte, rimette in
+   funzione i vecchi servizi da solo.
+
+Rilanciato più avanti (dopo modifiche al codice) riavvia e verifica soltanto, senza toccare i dati.
+Tornare ai vecchi servizi: `sudo ./install-system.sh --rollback` (i dati raccolti nel frattempo restano
+solo in `my_home_server/data/`).
