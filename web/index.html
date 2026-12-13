@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Casa</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#fcfcfb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a19" media="(prefers-color-scheme: dark)">
+<style>
+:root {
+  color-scheme: light dark;
+  --surface-0: #f4f4f2; --surface-1: #fcfcfb; --border: #e3e2de;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #7a7974;
+  --accent: #2a78d6; --accent-bg: #e6effb; --warn: #b26a00; --crit: #c62f2e; --good: #0a7a2f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface-0: #111110; --surface-1: #1a1a19; --border: #2d2d2b;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8e86;
+    --accent: #3987e5; --accent-bg: #1d2a3b; --warn: #e0a030; --crit: #e66767; --good: #3fbf62;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { display: flex; flex-direction: column; height: 100dvh; background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+nav { display: flex; align-items: stretch; gap: 4px; padding: 0 12px; padding-top: env(safe-area-inset-top);
+  background: var(--surface-1); border-bottom: 1px solid var(--border); overflow-x: auto; flex: none; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; padding-right: 12px; }
+.brand img { width: 22px; height: 22px; }
+nav a { display: flex; flex-direction: column; justify-content: center; padding: 8px 14px 6px; color: var(--text-secondary);
+  text-decoration: none; border-bottom: 2px solid transparent; white-space: nowrap; }
+nav a[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
+nav a:hover { color: var(--text-primary); }
+nav a small { font-size: 12px; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; min-height: 1.4em; }
+nav a small.warn { color: var(--warn); } nav a small.crit { color: var(--crit); }
+#frames { flex: 1; position: relative; min-height: 0; }
+iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--surface-0); }
+@media (max-width: 520px) { .brand span { display: none; } nav a { padding: 8px 10px 6px; } }
+</style>
+</head>
+<body>
+<nav role="tablist" aria-label="Sezioni">
+  <div class="brand"><img src="icon.svg" alt=""><span>Casa</span></div>
+  <a href="#tensione" role="tab" data-tab="tensione" data-src="voltage/">Tensione<small id="sumV"></small></a>
+  <a href="#fotovoltaico" role="tab" data-tab="fotovoltaico" data-src="ftv/">Fotovoltaico<small id="sumF"></small></a>
+</nav>
+<div id="frames"></div>
+<script>
+const tabs = [...document.querySelectorAll('nav a[data-tab]')];
+const frames = {};
+
+// #tensione, #fotovoltaico, #fotovoltaico/previsione (ancora dentro la pagina della sezione)
+function show() {
+  const [name, sub] = decodeURIComponent(location.hash.slice(1)).split('/');
+  const tab = tabs.find(t => t.dataset.tab === name) || tabs[0];
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on);
+    const f = frames[t.dataset.tab];
+    if (f) f.hidden = !on;
+  }
+  let f = frames[tab.dataset.tab];
+  if (!f) {  // caricata solo la prima volta che si apre la scheda
+    f = frames[tab.dataset.tab] = document.createElement('iframe');
+    f.title = tab.firstChild.textContent;
+    f.src = tab.dataset.src + (sub ? '#' + sub : '');
+    document.getElementById('frames').append(f);
+  } else if (sub) {
+    f.contentWindow.location.hash = sub;
+    f.contentDocument.getElementById(sub)?.scrollIntoView();
+  }
+  // i grafici si ridisegnano con le dimensioni giuste dopo essere stati nascosti
+  requestAnimationFrame(() => { try { f.contentWindow.dispatchEvent(new Event('resize')); } catch (e) {} });
+  document.title = `${tab.firstChild.textContent} · Casa`;
+}
+window.addEventListener('hashchange', show);
+show();
+
+const nf = (v, d) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
+async function summary() {
+  if (document.hidden) return;
+  try {
+    const s = await (await fetch('api/summary')).json();
+    const now = Date.now() / 1000;
+    const v = s.voltage, sv = document.getElementById('sumV');
+    if (v && v.ts && now - v.ts < 30) {
+      sv.textContent = `${nf(v.voltage, 1)} V`;
+      sv.className = v.voltage < 207 || v.voltage > 253 ? 'crit' : '';
+    } else { sv.textContent = 'nessun dato'; sv.className = 'warn'; }
+    const f = s.ftv, sf = document.getElementById('sumF');
+    if (f && f.last) {
+      const live = now - f.last.ts < 120 && f.last.status !== -1;
+      sf.textContent = (live ? `${nf(f.last.pac / 1000, 2)} kW · ` : '') + `oggi ${nf((f.today_wh || 0) / 1000, 1)} kWh`;
+      sf.className = f.last.err ? 'crit' : '';
+    } else { sf.textContent = ''; }
+  } catch (e) { /* server non raggiungibile: riprova al giro successivo */ }
+}
+summary();
+setInterval(summary, 10000);
+document.addEventListener('visibilitychange', summary);
+</script>
+</body>
+</html>

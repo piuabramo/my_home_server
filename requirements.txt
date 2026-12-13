@@ -1,0 +1,1 @@
+# Nessuna dipendenza: solo libreria standard Python (>= 3.9)

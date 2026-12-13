@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tensione di rete</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f4f4f2; --surface-1: #fcfcfb; --border: #e3e2de;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #7a7974;
+  --grid: #ecebe7; --series-1: #2a78d6; --band: rgba(42,120,214,.18);
+  --ref: #9a9993; --warn: #b26a00; --crit: #c62f2e; --good: #0a7a2f;
+  --accent-bg: #e6effb;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface-0: #111110; --surface-1: #1a1a19; --border: #2d2d2b;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8e86;
+    --grid: #262624; --series-1: #3987e5; --band: rgba(57,135,229,.22);
+    --ref: #6f6e68; --warn: #e0a030; --crit: #e66767; --good: #3fbf62;
+    --accent-bg: #1d2a3b;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #111110; --surface-1: #1a1a19; --border: #2d2d2b;
+  --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8e86;
+  --grid: #262624; --series-1: #3987e5; --band: rgba(57,135,229,.22);
+  --ref: #6f6e68; --warn: #e0a030; --crit: #e66767; --good: #3fbf62;
+  --accent-bg: #1d2a3b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 40px; }
+header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+h1 { font-size: 20px; margin: 0; font-weight: 600; }
+.status { color: var(--text-secondary); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.dot.ok { background: var(--good); } .dot.bad { background: var(--crit); }
+
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-1); }
+.seg button { border: 0; background: none; color: var(--text-secondary); padding: 6px 10px; font: inherit; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--accent-bg); color: var(--text-primary); font-weight: 600; }
+.btn, input[type=datetime-local] { border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+  border-radius: 8px; padding: 5px 10px; font: inherit; }
+.btn { cursor: pointer; text-decoration: none; }
+.custom { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; color: var(--text-secondary); }
+label.live { display: inline-flex; gap: 6px; align-items: center; color: var(--text-secondary); cursor: pointer; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.tile .k { color: var(--text-secondary); font-size: 12px; }
+.tile .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .v small { font-size: 14px; font-weight: 500; color: var(--text-secondary); }
+.tile .s { color: var(--text-muted); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tile.hero .v { font-size: 32px; }
+.flag { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; margin-top: 2px; }
+.flag.warn { color: var(--warn); } .flag.ok { color: var(--good); }
+
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+.card-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.card-head h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.legend { display: flex; gap: 14px; color: var(--text-secondary); font-size: 12px; flex-wrap: wrap; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw-line { width: 16px; height: 2px; background: var(--series-1); border-radius: 1px; }
+.sw-band { width: 16px; height: 10px; background: var(--band); border-radius: 2px; }
+.sw-ref { width: 16px; border-top: 2px dashed var(--ref); }
+.chart-wrap { position: relative; height: 420px; touch-action: none; }
+canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+  white-space: nowrap; display: none; font-variant-numeric: tabular-nums; }
+.tip b { font-weight: 600; } .tip .t { color: var(--text-secondary); margin-bottom: 4px; }
+.hint { color: var(--text-muted); font-size: 12px; margin-top: 6px; }
+.sw-ev { width: 12px; height: 6px; background: var(--crit); border-radius: 2px; }
+.stack { display: grid; gap: 16px; margin-top: 16px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
+.badge.ok { color: var(--good); } .badge.ko { color: var(--crit); } .badge.na { color: var(--text-muted); }
+.badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--text-secondary); }
+.tbl-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td.res { white-space: nowrap; font-weight: 600; }
+td.res.ok { color: var(--good); } td.res.ko { color: var(--crit); } td.res.na { color: var(--text-muted); font-weight: 400; }
+tr.sub td { color: var(--text-secondary); }
+.note { color: var(--text-muted); font-size: 12px; margin-top: 10px; }
+.tile .flag.crit { color: var(--crit); }
+@media (max-width: 600px) { .chart-wrap { height: 300px; } .tile .v { font-size: 20px; } .tile.hero .v { font-size: 26px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Tensione di rete</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusTxt">—</span></div>
+  </header>
+
+  <div class="controls">
+    <div class="seg" id="ranges" role="group" aria-label="Intervallo">
+      <button data-s="300">5 min</button><button data-s="900">15 min</button>
+      <button data-s="3600" aria-pressed="true">1 h</button><button data-s="21600">6 h</button>
+      <button data-s="86400">24 h</button><button data-s="604800">7 g</button>
+      <button data-s="2592000">30 g</button><button data-s="31536000">1 anno</button>
+    </div>
+    <span class="custom">
+      Da <input type="datetime-local" id="from" step="1"> a <input type="datetime-local" id="to" step="1">
+      <button class="btn" id="apply">Applica</button>
+    </span>
+    <label class="live"><input type="checkbox" id="live" checked> Aggiornamento live</label>
+    <button class="btn" id="reset" hidden>Annulla zoom</button>
+    <a class="btn" id="csv" href="#">Esporta CSV</a>
+  </div>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Tensione (V)</h2>
+      <div class="legend">
+        <span><i class="sw-line"></i>Media</span>
+        <span><i class="sw-band"></i>Min–max nell'intervallo</span>
+        <span><i class="sw-ref"></i>230 V nominale · limiti ±10%</span>
+        <span><i class="sw-ev"></i>Evento fuori norma</span>
+      </div>
+    </div>
+    <div class="chart-wrap" id="wrap"><canvas id="c"></canvas><div class="tip" id="tip"></div></div>
+    <div class="hint" id="hint">Trascina sul grafico per ingrandire · doppio clic per tornare all'intervallo scelto</div>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head">
+        <h2>Valutazione CEI EN 50160</h2>
+        <div class="badges" id="verdicts"></div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Requisito</th><th>Limite</th><th class="num">Intervallo selezionato</th><th class="num">Ultimi 7 giorni</th></tr></thead>
+          <tbody id="compBody"></tbody>
+        </table>
+      </div>
+      <div class="note" id="compNote"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Eventi nell'intervallo</h2>
+        <div class="badges" id="evCount"></div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Inizio</th><th>Tipo</th><th class="num">Durata</th><th class="num">Valore</th></tr></thead>
+          <tbody id="evBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmtV = v => v == null ? '—' : v.toFixed(1);
+const pad = n => String(n).padStart(2, '0');
+const fmtTime = (t, withDate) => {
+  const d = new Date(t * 1000);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return withDate ? `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} ${hm}` : hm;
+};
+const toLocalInput = t => { const d = new Date(t*1000); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+
+let state = { span: 3600, from: null, to: null, zoom: null };  // from/to = intervallo personalizzato
+let data = null, stats = null, timer = null, comp = null, comp7 = null, comp7At = 0, events = [];
+
+const EV = {
+  dip: { label: 'Buco di tensione', norm: true },
+  swell: { label: 'Sovratensione', norm: true },
+  interruption_short: { label: 'Interruzione breve (≤ 3 min)', norm: true },
+  interruption_long: { label: 'Interruzione lunga (> 3 min)', norm: true },
+  rvc: { label: 'Variazione rapida (≥ 5%)', norm: false },
+  gap: { label: 'Dati assenti (rete/servizio)', norm: false },
+};
+const fmtDur = s => s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s/60)} min ${s%60} s`
+  : s < 86400 ? `${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} min` : `${Math.floor(s/86400)} g ${Math.floor(s%86400/3600)} h`;
+const fmtPct = v => v == null ? '—' : (v >= 99.995 ? '100' : v.toFixed(2).replace('.', ',')) + '%';
+
+function currentRange() {
+  if (state.zoom) return state.zoom;
+  if (state.from != null) return [state.from, state.to];
+  const now = Math.floor(Date.now() / 1000) + 1;
+  return [now - state.span, now];
+}
+const isLive = () => !state.zoom && state.from == null && $('live').checked;
+
+async function load() {
+  const [t0, t1] = currentRange();
+  const w = $('wrap').clientWidth;
+  const q = `from=${t0}&to=${t1}`;
+  try {
+    const now = Math.floor(Date.now() / 1000) + 1;
+    const need7 = Date.now() - comp7At > 60000;
+    const [s, d, c, ev, c7] = await Promise.all([
+      fetch(`../api/voltage/stats?${q}`).then(r => r.json()),
+      fetch(`../api/voltage/series?${q}&points=${Math.min(2000, Math.max(100, Math.round(w)))}`).then(r => r.json()),
+      fetch(`../api/voltage/compliance?${q}`).then(r => r.json()),
+      fetch(`../api/voltage/events?${q}&limit=500`).then(r => r.json()),
+      need7 ? fetch(`../api/voltage/compliance?from=${now - 604800}&to=${now}`).then(r => r.json()) : null,
+    ]);
+    for (const x of [s, d, c, ev, c7]) if (x && x.error) throw new Error(x.error);
+    stats = s; data = { ...d, t0, t1 }; comp = c; events = ev;
+    if (c7) { comp7 = c7; comp7At = Date.now(); }
+    renderTiles(); draw(); renderStatus(); renderCompliance(); renderEvents();
+  } catch (e) {
+    $('dot').className = 'dot bad'; $('statusTxt').textContent = 'Errore: ' + e.message;
+  }
+  $('csv').href = `../api/voltage/export.csv?${q}`;
+  $('from').value = toLocalInput(t0); $('to').value = toLocalInput(Math.min(t1, Math.floor(Date.now()/1000)));
+}
+
+function renderStatus() {
+  const l = stats.last;
+  const age = l ? Date.now()/1000 - l.ts : Infinity;
+  $('dot').className = 'dot ' + (age < 10 ? 'ok' : 'bad');
+  $('statusTxt').textContent = l ? (age < 10 ? 'Shelly online' : `Ultimo dato ${fmtTime(l.ts, true)}`) : 'Nessun dato';
+}
+
+function tile(k, v, unit, sub, cls = '', flag = null) {
+  const el = document.createElement('div'); el.className = 'tile ' + cls;
+  const kk = document.createElement('div'); kk.className = 'k'; kk.textContent = k;
+  const vv = document.createElement('div'); vv.className = 'v'; vv.textContent = v;
+  if (unit) { const u = document.createElement('small'); u.textContent = ' ' + unit; vv.append(u); }
+  el.append(kk, vv);
+  if (sub) { const s = document.createElement('div'); s.className = 's'; s.textContent = sub; el.append(s); }
+  if (flag) { const f = document.createElement('div'); f.className = 'flag ' + flag[0]; f.textContent = flag[1]; el.append(f); }
+  return el;
+}
+
+function renderTiles() {
+  const s = stats, box = $('tiles'); box.replaceChildren();
+  const l = s.last;
+  const inLim = v => v >= s.low_limit && v <= s.high_limit;
+  box.append(tile('Attuale', l ? fmtV(l.voltage) : '—', 'V',
+    l ? `${l.freq != null ? l.freq.toFixed(2) + ' Hz · ' : ''}${fmtTime(l.ts)}` : '', 'hero',
+    l ? (inLim(l.voltage) ? ['ok', '✓ entro ±10%'] : ['warn', '⚠ fuori ±10%']) : null));
+  if (!s.count) { box.append(tile('Intervallo', '—', '', 'Nessun campione')); return; }
+  box.append(
+    tile('Media', fmtV(s.avg), 'V', `scarto da 230 V: ${(s.avg - s.nominal >= 0 ? '+' : '')}${(s.avg - s.nominal).toFixed(1)} V`),
+    tile('Minimo', fmtV(s.min), 'V', fmtTime(s.tmin, true)),
+    tile('Massimo', fmtV(s.max), 'V', fmtTime(s.tmax, true)),
+    tile('Escursione', fmtV(s.max - s.min), 'V', 'max − min'),
+    tile('Deviazione std', s.std.toFixed(2), 'V', s.freq_avg ? `freq. media ${s.freq_avg.toFixed(2)} Hz` : ''),
+  );
+  const e = comp.events, n = comp.out_of_norm;
+  const intr = (e.interruption_short || 0) + (e.interruption_long || 0);
+  box.append(tile('Valori fuori norma', String(n), n === 1 ? 'volta' : 'volte',
+    `buchi ${e.dip || 0} · sovratensioni ${e.swell || 0} · interruzioni ${intr}` +
+    ` · medie 10 min fuori ±10%: ${comp.windows_out}`, '',
+    n || comp.windows_out ? ['warn', `⚠ ${s.below + s.above} s sotto 207 V o sopra 253 V`] : ['ok', '✓ sempre entro 207–253 V']));
+  const cov = s.expected ? 100 * s.count / s.expected : 0;
+  box.append(tile('Campioni', s.count.toLocaleString('it-IT'), '', `copertura ${Math.min(100, cov).toFixed(1)}% dell'intervallo`));
+}
+
+function el(tag, text, cls) {
+  const x = document.createElement(tag);
+  if (text != null) x.textContent = text;
+  if (cls) x.className = cls;
+  return x;
+}
+const verdictTxt = v => v == null ? ['na', '— Dati insufficienti'] : v ? ['ok', '✓ Conforme'] : ['ko', '✗ Non conforme'];
+
+function renderCompliance() {
+  const vb = $('verdicts'); vb.replaceChildren();
+  for (const [lbl, c] of [['Intervallo', comp], ['Ultimi 7 giorni', comp7]]) {
+    if (!c) continue;
+    const [cls, txt] = verdictTxt(c.verdict);
+    vb.append(el('span', lbl), el('span', txt, 'badge ' + cls));
+  }
+  const body = $('compBody'); body.replaceChildren();
+  const cell = (chk) => {
+    if (!chk) return el('td', '—', 'num res na');
+    const [cls, txt] = verdictTxt(chk.ok);
+    const td = el('td', null, 'num res ' + cls);
+    td.textContent = chk.value == null ? '—' : `${fmtPct(chk.value)} ${txt.slice(0, 1)}`;
+    td.title = txt.slice(2);
+    return td;
+  };
+  comp.checks.forEach((chk, i) => {
+    const tr = el('tr');
+    tr.append(el('td', chk.label), el('td', chk.limit), cell(chk), cell(comp7 && comp7.checks[i]));
+    body.append(tr);
+  });
+  // Eventi: la norma riporta solo valori indicativi, nessun limite
+  const evRows = [['dip', 'Buchi di tensione (< 207 V)'], ['swell', 'Sovratensioni (> 253 V)'],
+    ['interruption_short', 'Interruzioni brevi (≤ 3 min)'], ['interruption_long', 'Interruzioni lunghe (> 3 min)'],
+    ['rvc', 'Variazioni rapide (≥ 11,5 V tra due letture)']];
+  for (const [k, lbl] of evRows) {
+    const tr = el('tr', null, 'sub');
+    tr.append(el('td', lbl), el('td', 'indicativo, nessun limite'),
+      el('td', String(comp.events[k] || 0), 'num'), el('td', comp7 ? String(comp7.events[k] || 0) : '—', 'num'));
+    body.append(tr);
+  }
+  const notes = [];
+  if (comp.partial) notes.push('La norma valuta la tensione su periodi di una settimana (frequenza su un anno): per intervalli più brevi il risultato è indicativo.');
+  if (!comp.windows) notes.push('Nessuna media su 10 minuti completa nell\'intervallo selezionato.');
+  notes.push('Misura indicativa: lo Shelly non è uno strumento di classe A (IEC 61000-4-30) e legge un valore al secondo, quindi buchi e sovratensioni di durata inferiore al secondo possono sfuggire. Flicker, armoniche e squilibrio non sono misurati. Le interruzioni sono rilevate dal riavvio dello Shelly, alimentato dalla stessa rete.');
+  $('compNote').textContent = notes.join(' ');
+}
+
+function renderEvents() {
+  const shown = events;
+  const nNorm = events.filter(e => EV[e.type] && EV[e.type].norm).length;
+  $('evCount').replaceChildren(el('span', `${nNorm} fuori norma · ${events.length} totali${events.length >= 500 ? ' (ultimi 500)' : ''}`));
+  const body = $('evBody'); body.replaceChildren();
+  if (!shown.length) {
+    const tr = el('tr'); const td = el('td', 'Nessun evento nell\'intervallo', 'note'); td.colSpan = 4; tr.append(td); body.append(tr);
+    return;
+  }
+  for (const e of shown) {
+    const info = EV[e.type] || { label: e.type };
+    const tr = el('tr');
+    const tdType = el('td', (info.norm ? '⚠ ' : '') + info.label + (e.ongoing ? ' (in corso)' : ''));
+    if (info.norm) tdType.className = 'res ko';
+    const val = e.extreme == null ? '—' : e.type === 'rvc' ? `${e.extreme > 0 ? '+' : ''}${fmtV(e.extreme)} V`
+      : `${e.type === 'swell' ? 'max' : 'min'} ${fmtV(e.extreme)} V`;
+    tr.append(el('td', fmtTime(e.start, true)), tdType, el('td', fmtDur(e.duration), 'num'), el('td', val, 'num'));
+    body.append(tr);
+  }
+}
+
+// ---------- grafico canvas ----------
+const cv = $('c'), ctx = cv.getContext('2d');
+let geom = null, drag = null, hoverX = null;
+
+function niceStep(range, target) {
+  const raw = range / target, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * p) return m * p;
+  return 10 * p;
+}
+const TIME_STEPS = [1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,604800,1209600,2592000];
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!data) return;
+  const m = { l: 46, r: 12, t: 10, b: 26 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const { t0, t1 } = data;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < data.t.length; i++) { lo = Math.min(lo, data.min[i]); hi = Math.max(hi, data.max[i]); }
+  if (!isFinite(lo)) { lo = 220; hi = 240; }
+  // Includi la tensione nominale se vicina, per contesto
+  if (230 - lo < 15) lo = Math.min(lo, 230); if (hi - 230 < 15) hi = Math.max(hi, 230);
+  const padY = Math.max(0.5, (hi - lo) * 0.08); lo -= padY; hi += padY;
+  const X = t => m.l + (t - t0) / (t1 - t0) * pw;
+  const Y = v => m.t + (1 - (v - lo) / (hi - lo)) * ph;
+  geom = { m, pw, ph, X, Y, t0, t1 };
+
+  ctx.font = '11px system-ui, sans-serif';
+  // griglia Y
+  const ys = niceStep(hi - lo, 6);
+  ctx.strokeStyle = css('--grid'); ctx.fillStyle = css('--text-muted'); ctx.lineWidth = 1;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let v = Math.ceil(lo / ys) * ys; v <= hi; v += ys) {
+    const y = Math.round(Y(v)) + .5;
+    ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(m.l + pw, y); ctx.stroke();
+    ctx.fillText(v.toFixed(ys < 1 ? 1 : 0), m.l - 6, y);
+  }
+  // asse X
+  const span = t1 - t0, ts = TIME_STEPS.find(s => span / s <= Math.max(3, pw / 110)) || 2592000;
+  const off = new Date().getTimezoneOffset() * 60;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let t = Math.ceil((t0 - off) / ts) * ts + off; t <= t1; t += ts) {
+    const x = Math.round(X(t)) + .5;
+    ctx.beginPath(); ctx.moveTo(x, m.t + ph); ctx.lineTo(x, m.t + ph + 4); ctx.stroke();
+    const d = new Date(t * 1000);
+    const lbl = ts >= 86400 ? `${pad(d.getDate())}/${pad(d.getMonth()+1)}`
+      : ts < 60 ? `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+      : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    ctx.fillText(lbl, x, m.t + ph + 7);
+  }
+  // linee di riferimento
+  ctx.save(); ctx.beginPath(); ctx.rect(m.l, m.t, pw, ph); ctx.clip();
+  ctx.setLineDash([5, 4]); ctx.strokeStyle = css('--ref'); ctx.lineWidth = 1.5;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = css('--text-muted');
+  for (const [v, lbl] of [[230, '230 V'], [207, '207 V (−10%)'], [253, '253 V (+10%)']]) {
+    if (v < lo || v > hi) continue;
+    const y = Math.round(Y(v)) + .5;
+    ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(m.l + pw, y); ctx.stroke();
+    ctx.fillText(lbl, m.l + 4, y - 2);
+  }
+  ctx.setLineDash([]);
+  // segmenti continui (spezza sui buchi di dati)
+  const gap = data.bucket * 3, segs = []; let cur = [];
+  for (let i = 0; i < data.t.length; i++) {
+    if (cur.length && data.t[i] - data.t[cur[cur.length-1]] > gap) { segs.push(cur); cur = []; }
+    cur.push(i);
+  }
+  if (cur.length) segs.push(cur);
+  const cx = i => X(data.t[i] + data.bucket / 2);
+  // banda min-max
+  if (data.bucket > 1) {
+    ctx.fillStyle = css('--band');
+    for (const s of segs) {
+      ctx.beginPath();
+      s.forEach((i, k) => k ? ctx.lineTo(cx(i), Y(data.max[i])) : ctx.moveTo(cx(i), Y(data.max[i])));
+      for (let k = s.length - 1; k >= 0; k--) ctx.lineTo(cx(s[k]), Y(data.min[s[k]]));
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  // linea media
+  ctx.strokeStyle = css('--series-1'); ctx.lineWidth = 2; ctx.lineJoin = 'round';
+  for (const s of segs) {
+    ctx.beginPath();
+    s.forEach((i, k) => k ? ctx.lineTo(cx(i), Y(data.avg[i])) : ctx.moveTo(cx(i), Y(data.avg[i])));
+    if (s.length === 1) { ctx.arc(cx(s[0]), Y(data.avg[s[0]]), 2, 0, 7); }
+    ctx.stroke();
+  }
+  // marcatori eventi fuori norma (striscia in alto)
+  ctx.fillStyle = css('--crit');
+  for (const e of events) {
+    if (!EV[e.type] || !EV[e.type].norm) continue;
+    const x0 = X(e.start), x1 = X(e.start + e.duration);
+    ctx.fillRect(x0, m.t, Math.max(3, x1 - x0), 6);
+  }
+  // selezione zoom
+  if (drag && drag.x1 != null) {
+    ctx.fillStyle = css('--band');
+    ctx.fillRect(Math.min(drag.x0, drag.x1), m.t, Math.abs(drag.x1 - drag.x0), ph);
+  }
+  // crosshair
+  if (hoverX != null && data.t.length && !drag) {
+    const i = nearest(hoverX);
+    const x = cx(i);
+    ctx.strokeStyle = css('--text-muted'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, m.t); ctx.lineTo(Math.round(x) + .5, m.t + ph); ctx.stroke();
+    ctx.fillStyle = css('--series-1'); ctx.strokeStyle = css('--surface-1'); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, Y(data.avg[i]), 4.5, 0, 7); ctx.fill(); ctx.stroke();
+    showTip(i, x);
+  } else $('tip').style.display = 'none';
+  ctx.restore();
+  if (!data.t.length) {
+    ctx.fillStyle = css('--text-muted'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('Nessun dato in questo intervallo', m.l + pw / 2, m.t + ph / 2);
+  }
+}
+
+function nearest(px) {
+  const t = geom.t0 + (px - geom.m.l) / geom.pw * (geom.t1 - geom.t0) - data.bucket / 2;
+  let a = 0, b = data.t.length - 1;
+  while (b - a > 1) { const mid = (a + b) >> 1; if (data.t[mid] < t) a = mid; else b = mid; }
+  return Math.abs(data.t[a] - t) <= Math.abs(data.t[b] - t) ? a : b;
+}
+
+function showTip(i, x) {
+  const tip = $('tip'); tip.replaceChildren();
+  const add = (txt, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = txt; tip.append(d); return d; };
+  const t = data.t[i], b = data.bucket;
+  add(b > 1 ? `${fmtTime(t, true)} → ${fmtTime(t + b)}` : fmtTime(t, true), 't');
+  const r = add(b > 1 ? 'Media ' : 'Tensione '); const bb = document.createElement('b'); bb.textContent = fmtV(data.avg[i]) + ' V'; r.append(bb);
+  if (b > 1) { add(`Min ${fmtV(data.min[i])} V · Max ${fmtV(data.max[i])} V`); }
+  tip.style.display = 'block';
+  const W = $('wrap').clientWidth, tw = tip.offsetWidth;
+  tip.style.left = (x + 14 + tw > W ? x - tw - 14 : x + 14) + 'px';
+  tip.style.top = '12px';
+}
+
+const px = e => e.clientX - cv.getBoundingClientRect().left;
+cv.addEventListener('pointerdown', e => { if (geom) { drag = { x0: px(e), x1: null }; cv.setPointerCapture(e.pointerId); } });
+cv.addEventListener('pointermove', e => {
+  if (drag) { drag.x1 = px(e); } else hoverX = px(e);
+  draw();
+});
+cv.addEventListener('pointerleave', () => { hoverX = null; draw(); });
+cv.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const { x0, x1 } = drag; drag = null;
+  if (x1 != null && Math.abs(x1 - x0) > 8) {
+    const toT = p => Math.round(geom.t0 + (Math.max(geom.m.l, Math.min(geom.m.l + geom.pw, p)) - geom.m.l) / geom.pw * (geom.t1 - geom.t0));
+    const a = toT(Math.min(x0, x1)), b = toT(Math.max(x0, x1));
+    if (b - a >= 10) { state.zoom = [a, b]; $('reset').hidden = false; load(); return; }
+  }
+  draw();
+});
+cv.addEventListener('dblclick', resetZoom);
+function resetZoom() { state.zoom = null; $('reset').hidden = true; load(); }
+$('reset').onclick = resetZoom;
+
+$('ranges').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  for (const x of $('ranges').children) x.setAttribute('aria-pressed', x === b);
+  state = { span: +b.dataset.s, from: null, to: null, zoom: null }; $('reset').hidden = true;
+  load();
+});
+$('apply').onclick = () => {
+  const a = Date.parse($('from').value) / 1000, b = Date.parse($('to').value) / 1000;
+  if (!(a < b)) { alert('Intervallo non valido'); return; }
+  for (const x of $('ranges').children) x.setAttribute('aria-pressed', false);
+  state = { ...state, from: Math.floor(a), to: Math.ceil(b), zoom: null }; $('reset').hidden = true;
+  load();
+};
+$('live').onchange = schedule;
+window.addEventListener('resize', draw);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+
+function schedule() {
+  clearInterval(timer);
+  timer = setInterval(() => {
+    if (document.hidden || window.frameElement?.hidden || drag) return;
+    if (isLive()) load();
+  }, state.span <= 3600 ? 2000 : 10000);
+}
+$('ranges').addEventListener('click', schedule);
+load(); schedule();
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+[Unit]
+Description=my_home_server - tensione di rete + fotovoltaico, interfaccia web e API (porta 9000)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=@DIR@/.venv/bin/python main.py
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=40
+
+[Install]
+WantedBy=multi-user.target

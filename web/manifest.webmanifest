@@ -1,0 +1,14 @@
+{
+  "name": "Casa",
+  "short_name": "Casa",
+  "description": "Tensione di rete e fotovoltaico",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f4f2",
+  "theme_color": "#fcfcfb",
+  "icons": [
+    {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

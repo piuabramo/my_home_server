@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fotovoltaico</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f4f4f2; --surface-1: #fcfcfb; --border: #e3e2de;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #7a7974;
+  --grid: #ecebe7; --series-1: #2a78d6; --series-2: #d9730d; --band: rgba(42,120,214,.18);
+  --area: rgba(42,120,214,.14); --solar: #e3a008; --solar-hi: #b87f00;
+  --ref: #9a9993; --warn: #b26a00; --crit: #c62f2e; --good: #0a7a2f;
+  --accent-bg: #e6effb;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface-0: #111110; --surface-1: #1a1a19; --border: #2d2d2b;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8e86;
+    --grid: #262624; --series-1: #3987e5; --series-2: #f08c2e; --band: rgba(57,135,229,.22);
+    --area: rgba(57,135,229,.18); --solar: #e8b020; --solar-hi: #ffd04a;
+    --ref: #6f6e68; --warn: #e0a030; --crit: #e66767; --good: #3fbf62;
+    --accent-bg: #1d2a3b;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #111110; --surface-1: #1a1a19; --border: #2d2d2b;
+  --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8e86;
+  --grid: #262624; --series-1: #3987e5; --series-2: #f08c2e; --band: rgba(57,135,229,.22);
+  --area: rgba(57,135,229,.18); --solar: #e8b020; --solar-hi: #ffd04a;
+  --ref: #6f6e68; --warn: #e0a030; --crit: #e66767; --good: #3fbf62;
+  --accent-bg: #1d2a3b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 40px; }
+header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+h1 { font-size: 20px; margin: 0; font-weight: 600; }
+h1 small { font-size: 13px; font-weight: 400; color: var(--text-secondary); margin-left: 6px; }
+.status { color: var(--text-secondary); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.dot.ok { background: var(--good); } .dot.bad { background: var(--crit); } .dot.idle { background: var(--warn); }
+
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-1); flex-wrap: wrap; }
+.seg button { border: 0; background: none; color: var(--text-secondary); padding: 6px 10px; font: inherit; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--accent-bg); color: var(--text-primary); font-weight: 600; }
+.seg.small button { padding: 4px 9px; font-size: 13px; }
+.btn, input[type=datetime-local] { border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary);
+  border-radius: 8px; padding: 5px 10px; font: inherit; }
+.btn { cursor: pointer; text-decoration: none; }
+.custom { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; color: var(--text-secondary); }
+label.live { display: inline-flex; gap: 6px; align-items: center; color: var(--text-secondary); cursor: pointer; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.tile .k { color: var(--text-secondary); font-size: 12px; }
+.tile .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .v small { font-size: 14px; font-weight: 500; color: var(--text-secondary); }
+.tile .s { color: var(--text-muted); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tile.hero .v { font-size: 32px; }
+.flag { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; margin-top: 2px; }
+.flag.warn { color: var(--warn); } .flag.ok { color: var(--good); } .flag.crit { color: var(--crit); }
+.flag.idle { color: var(--text-muted); }
+
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+.card-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.card-head h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.legend { display: flex; gap: 14px; color: var(--text-secondary); font-size: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; }
+.sw-line { width: 16px; height: 2px; border-radius: 1px; }
+.sw-band { width: 16px; height: 10px; background: var(--band); border-radius: 2px; }
+.sw-ref { width: 16px; border-top: 2px dashed var(--ref); }
+.chart-wrap { position: relative; height: 380px; touch-action: none; }
+.chart-wrap.bars { height: 260px; }
+canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+.bars canvas { cursor: pointer; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+  white-space: nowrap; display: none; font-variant-numeric: tabular-nums; z-index: 2; }
+.tip b { font-weight: 600; } .tip .t { color: var(--text-secondary); margin-bottom: 4px; }
+.hint { color: var(--text-muted); font-size: 12px; margin-top: 6px; }
+.stack { display: grid; gap: 16px; margin-top: 16px; }
+.badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--text-secondary); }
+.tbl-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td.ko { color: var(--crit); font-weight: 600; } td.warn { color: var(--warn); font-weight: 600; }
+.note { color: var(--text-muted); font-size: 12px; margin-top: 10px; }
+.csv { display: inline-flex; gap: 6px; }
+/* previsione */
+:root { --solar-band: rgba(227,160,8,.22); --app-1: #7c5cd6; --app-2: #148f80; --app-3: #c4487f; --base: #9a9993; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --solar-band: rgba(232,176,32,.22); --app-1: #9d84ec; --app-2: #2fb5a3; --app-3: #e070a2; --base: #6f6e68; } }
+:root[data-theme="dark"] { --solar-band: rgba(232,176,32,.22); --app-1: #9d84ec; --app-2: #2fb5a3; --app-3: #e070a2; --base: #6f6e68; }
+#previsione { margin-top: 16px; scroll-margin-top: 12px; }
+.fc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.fc-tiles .tile { background: var(--surface-0); }
+.chart-wrap.fc { height: 300px; }
+.advice { border-left: 3px solid var(--solar); padding: 8px 12px; margin: 10px 0 4px; background: var(--surface-0); border-radius: 0 8px 8px 0; }
+.advice:empty { display: none; }
+.sw-app { width: 12px; height: 12px; border-radius: 3px; display: inline-block; vertical-align: -1px; margin-right: 6px; }
+td .sub { color: var(--text-muted); font-size: 12px; }
+.pct { font-weight: 600; } .pct.hi { color: var(--good); } .pct.mid { color: var(--warn); } .pct.lo { color: var(--crit); }
+details.settings { margin-top: 12px; }
+details.settings summary { cursor: pointer; color: var(--text-secondary); }
+.form-grid { display: grid; gap: 8px; margin-top: 10px; }
+.form-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px 10px; background: var(--surface-0); border-radius: 8px; }
+.form-row b { min-width: 110px; }
+.form-row label { display: inline-flex; gap: 6px; align-items: center; color: var(--text-secondary); font-size: 13px; }
+.form-row input[type=number], .form-row input[type=time] { width: 86px; border: 1px solid var(--border); background: var(--surface-1);
+  color: var(--text-primary); border-radius: 6px; padding: 4px 6px; font: inherit; }
+.saved { color: var(--good); font-size: 13px; margin-left: 8px; }
+@media (max-width: 600px) { .chart-wrap { height: 280px; } .chart-wrap.bars { height: 220px; } .chart-wrap.fc { height: 240px; }
+  .tile .v { font-size: 20px; } .tile.hero .v { font-size: 26px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Fotovoltaico<small id="devName"></small></h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusTxt">—</span></div>
+  </header>
+
+  <div class="controls">
+    <div class="seg" id="ranges" role="group" aria-label="Intervallo">
+      <button data-p="today" aria-pressed="true">Oggi</button><button data-p="yesterday">Ieri</button>
+      <button data-s="3600">1 h</button><button data-s="21600">6 h</button>
+      <button data-s="86400">24 h</button><button data-s="604800">7 g</button>
+      <button data-s="2592000">30 g</button><button data-s="31536000">1 anno</button>
+    </div>
+    <span class="custom">
+      Da <input type="datetime-local" id="from" step="1"> a <input type="datetime-local" id="to" step="1">
+      <button class="btn" id="apply">Applica</button>
+    </span>
+    <label class="live"><input type="checkbox" id="live" checked> Aggiornamento live</label>
+    <button class="btn" id="reset" hidden>Annulla zoom</button>
+    <span class="csv"><a class="btn" id="csvA" href="#" title="Storico del Datamanager, un valore ogni 5 minuti (con stringhe DC e temperatura)">CSV 5 min</a>
+    <a class="btn" id="csvS" href="#" title="Letture in tempo reale ogni 5 secondi">CSV live</a></span>
+  </div>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 id="chartTitle">Potenza AC (W)</h2>
+      <div class="seg small" id="metrics" role="group" aria-label="Grandezza">
+        <button data-m="pac" aria-pressed="true">Potenza</button><button data-m="uac">Tensione AC</button>
+        <button data-m="fac">Frequenza</button><button data-m="udc">Tensione DC</button>
+        <button data-m="idc">Corrente DC</button><button data-m="temp">Temperatura</button>
+      </div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="chart-wrap" id="wrap"><canvas id="c"></canvas><div class="tip" id="tip"></div></div>
+    <div class="hint" id="hint">Trascina sul grafico per ingrandire · doppio clic per tornare all'intervallo scelto</div>
+  </section>
+
+  <section class="card" id="previsione">
+    <div class="card-head">
+      <h2>Previsione e orari consigliati</h2>
+      <div class="seg small" id="fcDays" role="group" aria-label="Giorno">
+        <button data-d="0" aria-pressed="true">Oggi</button><button data-d="1">Domani</button>
+      </div>
+    </div>
+    <div class="fc-tiles" id="fcTiles"></div>
+    <div class="legend" id="fcLegend"></div>
+    <div class="chart-wrap fc" id="fwrap"><canvas id="f"></canvas><div class="tip" id="ftip"></div></div>
+    <div class="advice" id="fcAdvice"></div>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Elettrodomestico</th><th>Orario consigliato</th><th>Avvio possibile</th><th class="num">Copertura solare</th><th class="num">Da rete</th></tr></thead>
+        <tbody id="planBody"></tbody>
+      </table>
+    </div>
+    <div class="note" id="fcNote"></div>
+    <details class="settings">
+      <summary>Precisione delle previsioni (ultimi 14 giorni)</summary>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Giorno</th><th class="num">Prevista la sera prima</th><th class="num">Prevista al mattino</th><th class="num">Reale</th><th class="num">Scarto</th></tr></thead>
+          <tbody id="accBody"></tbody>
+        </table>
+      </div>
+    </details>
+    <details class="settings" id="settings">
+      <summary>Impostazioni elettrodomestici</summary>
+      <div class="form-grid" id="appForm"></div>
+      <div class="form-row" style="margin-top:8px">
+        <label>Consumo di base della casa <input type="number" id="baseW" min="0" max="5000" step="10"> W</label>
+        <label title="Potenza massima prelevabile dal contatore: per un contratto da 3 kW il limite è circa 3300 W">Limite contatore <input type="number" id="limitW" min="1000" max="20000" step="100"> W</label>
+        <button class="btn" id="saveApp">Salva</button><span class="saved" id="savedMsg"></span>
+      </div>
+      <div class="note">L'energia e la durata del ciclo cambiano molto con il programma: ECO e basse temperature consumano meno ma durano di più. Un elettrodomestico disattivato non viene pianificato.</div>
+    </details>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head">
+        <h2>Energia prodotta (kWh)</h2>
+        <div class="seg small" id="groups" role="group" aria-label="Raggruppamento">
+          <button data-g="day" aria-pressed="true">Giorni</button><button data-g="month">Mesi</button><button data-g="year">Anni</button>
+        </div>
+      </div>
+      <div class="legend" id="barSummary"></div>
+      <div class="chart-wrap bars" id="bwrap"><canvas id="b"></canvas><div class="tip" id="btip"></div></div>
+      <div class="hint">Clic su una barra per vedere quel periodo nel grafico sopra</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Eventi nell'intervallo</h2>
+        <div class="badges" id="evCount"></div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Inizio</th><th>Tipo</th><th class="num">Durata</th><th>Dettaglio</th></tr></thead>
+          <tbody id="evBody"></tbody>
+        </table>
+      </div>
+      <div class="note" id="note"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const pad = n => String(n).padStart(2, '0');
+const nf = (v, d) => v == null ? '—' : v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtTime = (t, withDate) => {
+  const d = new Date(t * 1000);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return withDate ? `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} ${hm}` : hm;
+};
+const toLocalInput = t => { const d = new Date(t*1000); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const fmtDur = s => {
+  const two = (a, ua, b, ub) => b ? `${a} ${ua} ${b} ${ub}` : `${a} ${ua}`;
+  return s < 60 ? `${s} s` : s < 3600 ? two(Math.floor(s/60), 'min', s%60, 's')
+    : s < 86400 ? two(Math.floor(s/3600), 'h', Math.floor(s%3600/60), 'min') : two(Math.floor(s/86400), 'g', Math.floor(s%86400/3600), 'h');
+};
+// potenza: W sotto 1 kW, altrimenti kW
+const power = w => w == null ? ['—', 'W'] : Math.abs(w) < 1000 ? [nf(w, 0), 'W'] : [nf(w / 1000, 2), 'kW'];
+// energia: Wh -> kWh / MWh
+const energy = wh => wh == null ? ['—', 'kWh'] : wh >= 1e6 ? [nf(wh / 1e6, 2), 'MWh'] : [nf(wh / 1000, wh >= 1e5 ? 0 : wh >= 1e4 ? 1 : 2), 'kWh'];
+const MONTHS = ['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
+const midnight = (d = new Date()) => { const x = new Date(d); x.setHours(0,0,0,0); return Math.floor(x / 1000); };
+
+const METRICS = {
+  pac:  { title: 'Potenza AC (W)', unit: 'W', dec: 0, area: true },
+  uac:  { title: 'Tensione AC (V)', unit: 'V', dec: 1, refs: [[230, '230 V'], [207, '207 V (−10%)'], [253, '253 V (+10%)']] },
+  fac:  { title: 'Frequenza di rete (Hz)', unit: 'Hz', dec: 2, refs: [[50, '50 Hz']] },
+  udc:  { title: 'Tensione DC per stringa (V) · medie 5 min', unit: 'V', dec: 1 },
+  idc:  { title: 'Corrente DC per stringa (A) · medie 5 min', unit: 'A', dec: 2 },
+  temp: { title: 'Temperatura stadio di potenza (°C) · medie 5 min', unit: '°C', dec: 0 },
+};
+const EV = { error: 'Errore inverter', unreachable: 'Datamanager non raggiungibile' };
+
+let state = { preset: 'today', span: null, from: null, to: null, zoom: null };
+let metric = 'pac', group = 'day';
+let data = null, stats = null, events = [], bars = null, timer = null, barsAt = 0, status = null;
+
+function currentRange() {
+  if (state.zoom) return state.zoom;
+  if (state.from != null) return [state.from, state.to];
+  const now = Math.floor(Date.now() / 1000) + 1;
+  if (state.preset === 'today') return [midnight(), now];
+  if (state.preset === 'yesterday') { const m = midnight(); return [midnight(new Date((m - 43200) * 1000)), m]; }
+  return [now - state.span, now];
+}
+const isLive = () => !state.zoom && state.from == null && state.preset !== 'yesterday' && $('live').checked;
+const spanOf = () => { const [a, b] = currentRange(); return b - a; };
+
+async function getJSON(url) {
+  const r = await fetch(url); const j = await r.json();
+  if (j && j.error) throw new Error(j.error);
+  return j;
+}
+
+async function load() {
+  const [t0, t1] = currentRange();
+  const w = $('wrap').clientWidth;
+  const q = `from=${t0}&to=${t1}`;
+  try {
+    const [s, d, ev] = await Promise.all([
+      getJSON(`../api/ftv/stats?${q}`),
+      getJSON(`../api/ftv/series?${q}&metric=${metric}&points=${Math.min(2000, Math.max(100, Math.round(w)))}`),
+      getJSON(`../api/ftv/events?${q}&limit=500`),
+    ]);
+    stats = s; data = { ...d, t0, t1 }; events = ev;
+    renderTiles(); renderLegend(); draw(); renderStatus(); renderEvents();
+    if (Date.now() - barsAt > 60000) loadBars();
+  } catch (e) {
+    $('dot').className = 'dot bad'; $('statusTxt').textContent = 'Errore: ' + e.message;
+  }
+  $('csvA').href = `../api/ftv/export.csv?${q}&source=archive`;
+  $('csvS').href = `../api/ftv/export.csv?${q}&source=samples`;
+  $('from').value = toLocalInput(t0); $('to').value = toLocalInput(Math.min(t1, Math.floor(Date.now()/1000)));
+}
+
+async function loadBars() {
+  const now = Math.floor(Date.now() / 1000) + 1, d = new Date();
+  let from;
+  if (group === 'day') { const x = new Date(d); x.setDate(x.getDate() - 30); from = midnight(x); }
+  else if (group === 'month') from = Math.floor(new Date(d.getFullYear() - 1, d.getMonth(), 1) / 1000);
+  else from = 0;
+  try {
+    const [b, st] = await Promise.all([getJSON(`../api/ftv/energy?from=${from}&to=${now}&group=${group}`), getJSON('../api/ftv/status')]);
+    // giorni/mesi senza produzione: barre a zero, così l'asse è continuo
+    if (group !== 'year') {
+      const keys = [], vals = [], map = Object.fromEntries(b.keys.map((k, i) => [k, b.kwh[i]]));
+      const x = new Date(from * 1000);
+      while (x <= d) {
+        const k = group === 'day' ? `${x.getFullYear()}-${pad(x.getMonth()+1)}-${pad(x.getDate())}` : `${x.getFullYear()}-${pad(x.getMonth()+1)}`;
+        keys.push(k); vals.push(map[k] ?? 0);
+        if (group === 'day') x.setDate(x.getDate() + 1); else x.setMonth(x.getMonth() + 1);
+      }
+      b.keys = keys; b.kwh = vals;
+    }
+    bars = b; status = st; barsAt = Date.now();
+    renderBarSummary(); drawBars(); renderNote();
+  } catch (e) { /* il grafico principale mostra già l'errore */ }
+}
+
+function renderStatus() {
+  const l = stats.last, inf = stats.info || {};
+  $('devName').textContent = inf.name ? `· ${inf.name}` : '';
+  const age = l ? Date.now()/1000 - l.ts : Infinity;
+  const fresh = age < 90;
+  $('dot').className = 'dot ' + (!fresh ? 'bad' : l.err ? 'bad' : l.status === 7 ? 'ok' : 'idle');
+  $('statusTxt').textContent = !l ? 'Nessun dato' : !fresh ? `Ultimo dato ${fmtTime(l.ts, true)}`
+    : `${l.status_txt}${l.err ? ` · errore ${l.err}` : ''}`;
+}
+
+function tile(k, v, sub, cls = '', flag = null) {
+  const el = document.createElement('div'); el.className = 'tile ' + cls;
+  const kk = document.createElement('div'); kk.className = 'k'; kk.textContent = k;
+  const vv = document.createElement('div'); vv.className = 'v'; vv.textContent = v[0];
+  if (v[1]) { const u = document.createElement('small'); u.textContent = ' ' + v[1]; vv.append(u); }
+  el.append(kk, vv);
+  if (sub) { const s = document.createElement('div'); s.className = 's'; s.textContent = sub; el.append(s); }
+  if (flag) { const f = document.createElement('div'); f.className = 'flag ' + flag[0]; f.textContent = flag[1]; el.append(f); }
+  return el;
+}
+
+function renderTiles() {
+  const s = stats, l = s.last, box = $('tiles'); box.replaceChildren();
+  const fresh = l && Date.now()/1000 - l.ts < 90;
+  const pv = s.info && s.info.pv_power ? s.info.pv_power * 1000 : null;  // potenza nominale (kW -> W)
+  box.append(tile('Potenza attuale', fresh ? power(l.pac) : ['—', ''],
+    l ? `${l.status_txt} · ${fmtTime(l.ts)}${pv && fresh ? ` · ${nf(100 * l.pac / pv, 0)}% della nominale` : ''}` : '', 'hero',
+    !l ? null : l.err ? ['crit', `⚠ errore inverter ${l.err}`] : !fresh ? ['crit', '⚠ nessun dato recente']
+      : l.status === 7 ? ['ok', '✓ in produzione'] : ['idle', '☾ inverter non attivo']));
+  const counter = l && l.day_wh != null && new Date(l.ts * 1000).toDateString() === new Date().toDateString() ? l.day_wh : null;
+  box.append(tile('Oggi', energy(counter ?? s.today_wh),
+    counter != null ? `contatore inverter · storico 5 min ${energy(s.today_wh).join(' ')}` : 'da storico 5 min'));
+  const extra = [s.co2_kg != null ? `CO₂ evitata ${nf(s.co2_kg, s.co2_kg < 100 ? 1 : 0)} kg` : null,
+                 s.cash != null ? `${nf(s.cash, 2)} ${s.currency === 'EUR' ? '€' : s.currency || ''}` : null].filter(Boolean).join(' · ');
+  box.append(tile('Energia nell\'intervallo', energy(s.energy_wh), extra));
+  box.append(tile('Picco nell\'intervallo', s.peak ? power(s.peak.w) : ['—', ''],
+    s.peak ? `${fmtTime(s.peak.ts, spanOf() > 86400 || state.preset === 'yesterday')}${s.peak.src === '5min' ? ' · media 5 min' : ''}` : 'nessuna produzione'));
+  const hrs = s.production_s / 3600;
+  box.append(tile('Ore di produzione', [nf(hrs, hrs < 10 ? 1 : 0), 'h'],
+    s.days > 1 && s.best_day ? `giorno migliore ${s.best_day.date.split('-').reverse().join('/')}: ${energy(s.best_day.wh).join(' ')}`
+      : s.days > 1 ? `${s.days} giorni con produzione` : ''));
+  box.append(tile('Rete AC', fresh && l.uac != null ? [nf(l.uac, 1), 'V'] : ['—', ''],
+    fresh && l.uac != null ? `${nf(l.iac, 2)} A · ${nf(l.fac, 2)} Hz` : 'inverter non attivo'));
+  box.append(tile('Campo FV (DC)', fresh && l.udc != null ? [nf(l.udc, 1), 'V'] : ['—', ''],
+    fresh && l.udc != null ? `${nf(l.idc, 2)} A · ${power(l.udc * l.idc).join(' ')}` : 'inverter non attivo'));
+  if (s.temp) box.append(tile('Temperatura', [nf(s.temp.c, 0), '°C'], `stadio di potenza · ${fmtTime(s.temp.ts, Date.now()/1000 - s.temp.ts > 86400).slice(0, -3)}`));
+  if (l && l.total_wh != null) box.append(tile('Totale prodotto', energy(l.total_wh), 'contatore inverter dall\'installazione'));
+}
+
+function renderLegend() {
+  const m = METRICS[metric], lg = $('legend'); lg.replaceChildren();
+  $('chartTitle').textContent = m.title;
+  const add = (cls, color, txt) => { const s = document.createElement('span'); const i = document.createElement('i'); i.className = cls; if (color) i.style.background = color; s.append(i, txt); lg.append(s); };
+  const multi = data.series.length > 1;
+  data.series.forEach((s, k) => add('sw-line', css(k ? '--series-2' : '--series-1'), multi ? s.name : 'Media'));
+  if (!multi) add('sw-band', null, 'Min–max nell\'intervallo');
+  if (m.refs) add('sw-ref', null, m.refs.map(r => r[1]).join(' · '));
+  const s = document.createElement('span'); s.textContent = data.w.length ? `risoluzione ${fmtDur(Math.max(...data.w))}` : ''; lg.append(s);
+}
+
+function renderBarSummary() {
+  const tot = bars.kwh.reduce((a, b) => a + b, 0), nz = bars.kwh.filter(v => v > 0);
+  const lbl = { day: 'ultimi 31 giorni', month: 'ultimi 13 mesi', year: 'tutto lo storico' }[group];
+  const avg = nz.length ? tot / nz.length : 0, unit = { day: 'giorno', month: 'mese', year: 'anno' }[group];
+  $('barSummary').textContent = `${lbl}: ${nf(tot, tot >= 1000 ? 0 : 1)} kWh · media ${nf(avg, 1)} kWh/${unit}` +
+    (nz.length ? ` · max ${nf(Math.max(...nz), 1)} kWh` : '');
+}
+
+function renderNote() {
+  const n = [];
+  if (status) {
+    if (!status.backfill_done) n.push(`Importazione dello storico dal Datamanager in corso (arrivata al ${status.backfill_pos ? status.backfill_pos.split('-').reverse().join('/') : '—'}).`);
+    else if (status.archive_from) n.push(`Storico a 5 minuti disponibile dal ${fmtTime(status.archive_from, true).slice(0, 10)}.`);
+  }
+  n.push('Grafici ed energia per periodo usano lo storico a 5 minuti del Datamanager e, per gli ultimi minuti, le letture live; il dato "Oggi" e il totale sono i contatori dell\'inverter (lo storico coincide con il contatore annuo entro lo 0,1%; il contatore giornaliero può differire di un 1–2%). CO₂ e valore economico usano i fattori impostati nel Datamanager.');
+  $('note').textContent = n.join(' ');
+}
+
+function el(tag, text, cls) {
+  const x = document.createElement(tag);
+  if (text != null) x.textContent = text;
+  if (cls) x.className = cls;
+  return x;
+}
+
+function renderEvents() {
+  const nErr = events.filter(e => e.type === 'error').length;
+  $('evCount').replaceChildren(el('span', `${nErr} errori · ${events.length} eventi${events.length >= 500 ? ' (ultimi 500)' : ''}`));
+  const body = $('evBody'); body.replaceChildren();
+  if (!events.length) {
+    const tr = el('tr'); const td = el('td', 'Nessun evento nell\'intervallo', 'note'); td.colSpan = 4; tr.append(td); body.append(tr);
+    return;
+  }
+  for (const e of events) {
+    const tr = el('tr');
+    const typ = (EV[e.type] || e.type) + (e.code != null ? ` ${e.code}` : '') + (e.desc ? ` · ${e.desc}` : '') + (e.ongoing ? ' — in corso' : '');
+    const point = e.end != null && e.end === e.start;  // dallo storico: solo l'istante dell'errore
+    tr.append(el('td', fmtTime(e.start, true)), el('td', '⚠ ' + typ, e.type === 'error' ? 'ko' : 'warn'),
+      el('td', point ? '—' : fmtDur(e.duration), 'num'),
+      el('td', point ? `dallo storico del Datamanager${e.detail ? ' · ' + e.detail : ''}` : e.detail || ''));
+    body.append(tr);
+  }
+}
+
+// ---------- grafico canvas ----------
+const cv = $('c'), ctx = cv.getContext('2d');
+let geom = null, drag = null, hoverX = null;
+
+function niceStep(range, target) {
+  const raw = range / target, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * p) return m * p;
+  return 10 * p;
+}
+const TIME_STEPS = [1,2,5,10,15,30,60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,604800,1209600,2592000];
+
+function setup(canvas) {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, c = canvas.getContext('2d');
+  canvas.width = W * dpr; canvas.height = H * dpr; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  c.font = '11px system-ui, sans-serif';
+  return [c, W, H];
+}
+const yLabel = (v, step, unit) => unit === 'W' && Math.abs(v) >= 1000 ? `${nf(v / 1000, step >= 1000 ? 0 : 1)}k` : nf(v, step < 0.1 ? 2 : step < 1 ? 1 : 0);
+
+function draw() {
+  const [ctx, W, H] = setup(cv);
+  if (!data) return;
+  const M = METRICS[metric];
+  const m = { l: 50, r: 12, t: 10, b: 26 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const { t0, t1 } = data, single = data.series.length === 1;
+  let lo = Infinity, hi = -Infinity;
+  for (const s of data.series) for (let i = 0; i < data.t.length; i++) {
+    const a = single ? s.min[i] : s.avg[i], b = single ? s.max[i] : s.avg[i];
+    if (a != null) lo = Math.min(lo, a); if (b != null) hi = Math.max(hi, b);
+  }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (M.area || metric === 'idc') lo = 0;
+  if (metric === 'uac') { if (230 - lo < 15) lo = Math.min(lo, 230); if (hi - 230 < 15) hi = Math.max(hi, 230); }
+  if (metric === 'fac') { lo = Math.min(lo, 49.9); hi = Math.max(hi, 50.1); }
+  const padY = Math.max(metric === 'fac' ? 0.01 : 0.5, (hi - lo) * 0.08); if (lo !== 0) lo -= padY; hi += padY;
+  const X = t => m.l + (t - t0) / (t1 - t0) * pw;
+  const Y = v => m.t + (1 - (v - lo) / (hi - lo)) * ph;
+  geom = { m, pw, ph, X, Y, t0, t1 };
+
+  const ys = niceStep(hi - lo, 6);
+  ctx.strokeStyle = css('--grid'); ctx.fillStyle = css('--text-muted'); ctx.lineWidth = 1;
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let v = Math.ceil(lo / ys) * ys; v <= hi; v += ys) {
+    const y = Math.round(Y(v)) + .5;
+    ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(m.l + pw, y); ctx.stroke();
+    ctx.fillText(yLabel(v, ys, M.unit), m.l - 6, y);
+  }
+  const span = t1 - t0, ts = TIME_STEPS.find(s => span / s <= Math.max(3, pw / 110)) || 2592000;
+  const off = new Date().getTimezoneOffset() * 60;  // tacche allineate all'ora locale
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let t = Math.ceil((t0 - off) / ts) * ts + off; t <= t1; t += ts) {
+    const x = Math.round(X(t)) + .5;
+    ctx.beginPath(); ctx.moveTo(x, m.t + ph); ctx.lineTo(x, m.t + ph + 4); ctx.stroke();
+    const d = new Date(t * 1000);
+    const lbl = ts >= 86400 ? `${pad(d.getDate())}/${pad(d.getMonth()+1)}`
+      : ts < 60 ? `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+      : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    ctx.fillText(lbl, x, m.t + ph + 7);
+  }
+  ctx.save(); ctx.beginPath(); ctx.rect(m.l, m.t, pw, ph); ctx.clip();
+  if (M.refs) {
+    ctx.setLineDash([5, 4]); ctx.strokeStyle = css('--ref'); ctx.lineWidth = 1.5;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.fillStyle = css('--text-muted');
+    for (const [v, lbl] of M.refs) {
+      if (v < lo || v > hi) continue;
+      const y = Math.round(Y(v)) + .5;
+      ctx.beginPath(); ctx.moveTo(m.l, y); ctx.lineTo(m.l + pw, y); ctx.stroke();
+      ctx.fillText(lbl, m.l + 4, y - 2);
+    }
+    ctx.setLineDash([]);
+  }
+  // segmenti continui: si spezzano sui buchi (notte, inverter spento, dati assenti)
+  const segs = []; let cur = [];
+  for (let i = 0; i < data.t.length; i++) {
+    if (cur.length) { const j = cur[cur.length - 1]; if (data.t[i] - data.t[j] > 3 * Math.max(data.w[i], data.w[j], 5)) { segs.push(cur); cur = []; } }
+    cur.push(i);
+  }
+  if (cur.length) segs.push(cur);
+  const cx = i => X(data.t[i] + data.w[i] / 2);
+  data.series.forEach((s, k) => {
+    const color = css(k ? '--series-2' : '--series-1');
+    if (single) {
+      if (M.area) {  // potenza: area sotto la media
+        ctx.fillStyle = css('--area');
+        for (const sg of segs) {
+          const pts = sg.filter(i => s.avg[i] != null); if (!pts.length) continue;
+          ctx.beginPath(); ctx.moveTo(cx(pts[0]), Y(lo));
+          for (const i of pts) ctx.lineTo(cx(i), Y(s.avg[i]));
+          ctx.lineTo(cx(pts[pts.length - 1]), Y(lo)); ctx.closePath(); ctx.fill();
+        }
+      }
+      if (data.w.some(w => w > 5)) {
+        ctx.fillStyle = css('--band');
+        for (const sg of segs) {
+          const pts = sg.filter(i => s.min[i] != null); if (pts.length < 2) continue;
+          ctx.beginPath();
+          pts.forEach((i, n) => n ? ctx.lineTo(cx(i), Y(s.max[i])) : ctx.moveTo(cx(i), Y(s.max[i])));
+          for (let n = pts.length - 1; n >= 0; n--) ctx.lineTo(cx(pts[n]), Y(s.min[pts[n]]));
+          ctx.closePath(); ctx.fill();
+        }
+      }
+    }
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+    for (const sg of segs) {
+      ctx.beginPath(); let started = false;
+      for (const i of sg) { if (s.avg[i] == null) { started = false; continue; }
+        if (started) ctx.lineTo(cx(i), Y(s.avg[i])); else { ctx.moveTo(cx(i), Y(s.avg[i])); started = true; } }
+      if (sg.length === 1 && s.avg[sg[0]] != null) ctx.arc(cx(sg[0]), Y(s.avg[sg[0]]), 2, 0, 7);
+      ctx.stroke();
+    }
+  });
+  ctx.fillStyle = css('--crit');
+  for (const e of events) {
+    const x0 = X(e.start), x1 = X(e.start + e.duration);
+    ctx.fillRect(x0, m.t, Math.max(3, x1 - x0), 6);
+  }
+  if (drag && drag.x1 != null) {
+    ctx.fillStyle = css('--band');
+    ctx.fillRect(Math.min(drag.x0, drag.x1), m.t, Math.abs(drag.x1 - drag.x0), ph);
+  }
+  if (hoverX != null && data.t.length && !drag) {
+    const i = nearest(hoverX), x = cx(i);
+    ctx.strokeStyle = css('--text-muted'); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, m.t); ctx.lineTo(Math.round(x) + .5, m.t + ph); ctx.stroke();
+    data.series.forEach((s, k) => {
+      if (s.avg[i] == null) return;
+      ctx.fillStyle = css(k ? '--series-2' : '--series-1'); ctx.strokeStyle = css('--surface-1'); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, Y(s.avg[i]), 4.5, 0, 7); ctx.fill(); ctx.stroke();
+    });
+    showTip(i, x);
+  } else $('tip').style.display = 'none';
+  ctx.restore();
+  if (!data.t.length) {
+    ctx.fillStyle = css('--text-muted'); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('Nessun dato in questo intervallo', m.l + pw / 2, m.t + ph / 2);
+  }
+}
+
+function nearest(px) {
+  const t = geom.t0 + (px - geom.m.l) / geom.pw * (geom.t1 - geom.t0);
+  let a = 0, b = data.t.length - 1;
+  while (b - a > 1) { const mid = (a + b) >> 1; if (data.t[mid] + data.w[mid] / 2 < t) a = mid; else b = mid; }
+  return Math.abs(data.t[a] + data.w[a] / 2 - t) <= Math.abs(data.t[b] + data.w[b] / 2 - t) ? a : b;
+}
+
+function placeTip(tip, wrap, x) {
+  tip.style.display = 'block';
+  const W = wrap.clientWidth, tw = tip.offsetWidth;
+  tip.style.left = (x + 14 + tw > W ? Math.max(0, x - tw - 14) : x + 14) + 'px';
+  tip.style.top = '12px';
+}
+
+function showTip(i, x) {
+  const tip = $('tip'); tip.replaceChildren();
+  const M = METRICS[metric];
+  const add = (txt, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = txt; tip.append(d); return d; };
+  const t = data.t[i], b = data.w[i];
+  add(b > 1 ? `${fmtTime(t, true)} → ${fmtTime(t + b)}` : fmtTime(t, true), 't');
+  const fmt = v => M.unit === 'W' ? power(v).join(' ') : `${nf(v, M.dec)} ${M.unit}`;
+  for (const s of data.series) {
+    if (s.avg[i] == null) continue;
+    const r = add(`${data.series.length > 1 ? s.name : b > 1 ? 'Media' : M.title.split(' (')[0]} `);
+    const bb = document.createElement('b'); bb.textContent = fmt(s.avg[i]); r.append(bb);
+    if (b > 5 && data.series.length === 1) add(`Min ${fmt(s.min[i])} · Max ${fmt(s.max[i])}`);
+  }
+  if (metric === 'pac' && b >= 60) add(`Energia ≈ ${nf(data.series[0].avg[i] * b / 3600 / 1000, 2)} kWh`);
+  placeTip(tip, $('wrap'), x);
+}
+
+const px = (e, c) => e.clientX - c.getBoundingClientRect().left;
+cv.addEventListener('pointerdown', e => { if (geom) { drag = { x0: px(e, cv), x1: null }; cv.setPointerCapture(e.pointerId); } });
+cv.addEventListener('pointermove', e => { if (drag) drag.x1 = px(e, cv); else hoverX = px(e, cv); draw(); });
+cv.addEventListener('pointerleave', () => { hoverX = null; draw(); });
+cv.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const { x0, x1 } = drag; drag = null;
+  if (x1 != null && Math.abs(x1 - x0) > 8) {
+    const toT = p => Math.round(geom.t0 + (Math.max(geom.m.l, Math.min(geom.m.l + geom.pw, p)) - geom.m.l) / geom.pw * (geom.t1 - geom.t0));
+    const a = toT(Math.min(x0, x1)), b = toT(Math.max(x0, x1));
+    if (b - a >= 30) { state.zoom = [a, b]; $('reset').hidden = false; load(); return; }
+  }
+  draw();
+});
+cv.addEventListener('dblclick', resetZoom);
+function resetZoom() { state.zoom = null; $('reset').hidden = true; load(); }
+$('reset').onclick = resetZoom;
+
+// ---------- grafico a barre (energia) ----------
+const bc = $('b');
+let bgeom = null, bhover = null;
+
+function barLabel(k, short) {
+  const p = k.split('-');
+  if (group === 'day') return short ? String(+p[2]) : `${+p[2]} ${MONTHS[+p[1] - 1]} ${p[0]}`;
+  if (group === 'month') return short ? MONTHS[+p[1] - 1] : `${MONTHS[+p[1] - 1]} ${p[0]}`;
+  return p[0];
+}
+
+function drawBars() {
+  const [c, W, H] = setup(bc);
+  if (!bars) return;
+  const m = { l: 44, r: 8, t: 10, b: 26 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const n = bars.keys.length, hi = Math.max(1, ...bars.kwh) * 1.08;
+  const Y = v => m.t + (1 - v / hi) * ph, bw = pw / Math.max(1, n);
+  bgeom = { m, pw, ph, bw, n };
+  const ys = niceStep(hi, 5);
+  c.strokeStyle = css('--grid'); c.fillStyle = css('--text-muted'); c.lineWidth = 1; c.textAlign = 'right'; c.textBaseline = 'middle';
+  for (let v = 0; v <= hi; v += ys) {
+    const y = Math.round(Y(v)) + .5;
+    c.beginPath(); c.moveTo(m.l, y); c.lineTo(m.l + pw, y); c.stroke();
+    c.fillText(nf(v, ys < 1 ? 1 : 0), m.l - 6, y);
+  }
+  const today = new Date(), todayKey = `${today.getFullYear()}-${pad(today.getMonth()+1)}-${pad(today.getDate())}`;
+  const every = Math.ceil(n / Math.max(1, pw / 34));
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  for (let i = 0; i < n; i++) {
+    const x = m.l + i * bw, g = Math.min(4, bw * 0.2), v = bars.kwh[i];
+    const current = todayKey.startsWith(bars.keys[i]);
+    c.fillStyle = css(bhover === i ? '--solar-hi' : '--solar');
+    c.globalAlpha = current && bhover !== i ? 0.6 : 1;  // periodo in corso: più chiaro
+    if (v > 0) { const y = Y(v); c.beginPath(); c.roundRect ? c.roundRect(x + g / 2, y, bw - g, Y(0) - y, [3, 3, 0, 0]) : c.rect(x + g / 2, y, bw - g, Y(0) - y); c.fill(); }
+    c.globalAlpha = 1;
+    if (i % every === 0 || n <= 13) { c.fillStyle = css('--text-muted'); c.fillText(barLabel(bars.keys[i], true), x + bw / 2, m.t + ph + 7); }
+  }
+  if (!n) { c.fillStyle = css('--text-muted'); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('Nessun dato', m.l + pw / 2, m.t + ph / 2); }
+}
+
+function barAt(e) {
+  if (!bgeom) return null;
+  const i = Math.floor((px(e, bc) - bgeom.m.l) / bgeom.bw);
+  return i >= 0 && i < bgeom.n ? i : null;
+}
+bc.addEventListener('pointermove', e => {
+  const i = barAt(e); if (i !== bhover) { bhover = i; drawBars(); }
+  const tip = $('btip');
+  if (i == null) { tip.style.display = 'none'; return; }
+  tip.replaceChildren();
+  const t = document.createElement('div'); t.className = 't'; t.textContent = barLabel(bars.keys[i], false);
+  const v = document.createElement('div'); const b = document.createElement('b'); b.textContent = `${nf(bars.kwh[i], 2)} kWh`; v.append(b);
+  tip.append(t, v);
+  placeTip(tip, $('bwrap'), bgeom.m.l + (i + 0.5) * bgeom.bw);
+});
+bc.addEventListener('pointerleave', () => { bhover = null; $('btip').style.display = 'none'; drawBars(); });
+bc.addEventListener('click', e => {
+  const i = barAt(e); if (i == null) return;
+  const p = bars.keys[i].split('-').map(Number);
+  const a = new Date(p[0], (p[1] || 1) - 1, p[2] || 1);
+  const b = group === 'day' ? new Date(p[0], p[1] - 1, p[2] + 1) : group === 'month' ? new Date(p[0], p[1], 1) : new Date(p[0] + 1, 0, 1);
+  for (const x of $('ranges').children) x.setAttribute('aria-pressed', false);
+  state = { ...state, from: Math.floor(a / 1000), to: Math.min(Math.floor(b / 1000), Math.floor(Date.now() / 1000) + 1), zoom: null };
+  $('reset').hidden = true; load(); schedule();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+// ---------- controlli ----------
+function pick(id, btn) { for (const x of $(id).children) x.setAttribute('aria-pressed', x === btn); }
+$('ranges').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  pick('ranges', b);
+  state = { preset: b.dataset.p || null, span: b.dataset.s ? +b.dataset.s : null, from: null, to: null, zoom: null };
+  $('reset').hidden = true; load(); schedule();
+});
+$('metrics').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  pick('metrics', b); metric = b.dataset.m; load();
+});
+$('groups').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  pick('groups', b); group = b.dataset.g; loadBars();
+});
+$('apply').onclick = () => {
+  const a = Date.parse($('from').value) / 1000, b = Date.parse($('to').value) / 1000;
+  if (!(a < b)) { alert('Intervallo non valido'); return; }
+  for (const x of $('ranges').children) x.setAttribute('aria-pressed', false);
+  state = { ...state, from: Math.floor(a), to: Math.ceil(b), zoom: null }; $('reset').hidden = true;
+  load(); schedule();
+};
+$('live').onchange = schedule;
+window.addEventListener('resize', () => { draw(); drawBars(); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { draw(); drawBars(); });
+
+function schedule() {
+  clearInterval(timer);
+  timer = setInterval(() => {
+    if (document.hidden || window.frameElement?.hidden || drag) return;
+    if (isLive()) load();
+  }, spanOf() <= 86400 ? 5000 : 60000);
+}
+
+// ---------- previsione e orari consigliati ----------
+const fcv = $('f');
+let fc = null, fcDay = 0, fgeom = null, fhoverX = null;
+const APP_COLORS = ['--app-1', '--app-2', '--app-3'];
+const hm = t => { const d = new Date(t * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const WEEK = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
+const pctCls = p => p >= 80 ? 'hi' : p >= 40 ? 'mid' : 'lo';
+
+async function loadForecast() {
+  try {
+    fc = await getJSON('../api/ftv/forecast');
+    renderForecast();
+  } catch (e) {
+    $('fcNote').textContent = 'Previsione non disponibile: ' + e.message;
+  }
+}
+
+function curDay() { return fc && fc.days.find(d => d.offset === fcDay); }
+
+function renderForecast() {
+  if (fc.error) { $('fcNote').textContent = 'Previsione non disponibile: ' + fc.error; return; }
+  const d = curDay();
+  const box = $('fcTiles'); box.replaceChildren();
+  $('planBody').replaceChildren();
+  if (!d) { $('fcNote').textContent = 'Previsione meteo non ancora scaricata per questo giorno.'; drawForecast(); return; }
+  const dd = new Date(d.date + 'T12:00');
+  const range = `${energy(d.p10_wh)[0]}–${energy(d.p90_wh).join(' ')}`;
+  box.append(tile(d.offset ? 'Stima domani' : 'Stima oggi', energy(d.p50_wh), `${WEEK[dd.getDay()]} ${dd.getDate()}/${dd.getMonth()+1} · probabile ${range}`, 'hero'));
+  if (d.offset === 0) {
+    box.append(tile('Prodotto finora', energy(d.actual_wh), `restano ~${energy(d.p50_wh - d.actual_wh).join(' ')}`));
+    if (d.correction != null) {
+      const c = Math.round((d.correction - 1) * 100);
+      box.append(tile('Rispetto al meteo', [(c > 0 ? '+' : '') + c, '%'], c < -5 ? 'produce meno del previsto: stima corretta al ribasso'
+        : c > 5 ? 'produce più del previsto: stima corretta al rialzo' : 'in linea con la previsione'));
+    }
+  }
+  box.append(tile('Picco previsto', power(d.peak.w), `verso le ${hm(d.peak.ts)}`));
+  box.append(tile('Cielo', [d.sky, ''], `nuvolosità media ${nf(avgCloud(d), 0)}%`));
+
+  // tabella del piano
+  const body = $('planBody');
+  d.plan.forEach((p, i) => {
+    const tr = el('tr');
+    const name = el('td'); const sw = el('span', null, 'sw-app'); sw.style.background = css(APP_COLORS[i % 3]);
+    const after = p.after && (fc.appliances.find(a => a.id === p.after) || {}).name;
+    name.append(sw, p.name, el('div', `${nf(p.energy_kwh, 1)} kWh · ${p.duration_min} min${after ? ' · dopo ' + after.toLowerCase() : ''}`, 'sub'));
+    const later = p.tomorrow ? `meglio domani alle ${hm(p.tomorrow.start)} (solare ${p.tomorrow.solar_pct}%)` : '';
+    if (p.status === 'ok' || p.status === 'low') {
+      const when = el('td', p.status === 'low' ? 'surplus insufficiente' : `${hm(p.start)} → ${hm(p.end)}`);
+      if (later) when.append(el('div', later, 'sub'));
+      const win = el('td', p.status === 'low' ? '—' : p.window[1] > p.window[0] ? `tra ${hm(p.window[0])} e ${hm(p.window[1])}` : `alle ${hm(p.window[0])}`);
+      const pc = el('td', null, 'num'); pc.append(el('span', p.solar_pct + '%', 'pct ' + pctCls(p.solar_pct)),
+        el('div', `pessimistico ${p.solar_pct_p10}%`, 'sub'));
+      tr.append(name, when, win, pc, el('td', `${nf(p.grid_kwh, 2)} kWh`, 'num'));
+    } else {
+      const td = el('td', p.status || '—'); td.colSpan = 4; if (later) td.append(el('div', later, 'sub'));
+      tr.append(name, td);
+    }
+    body.append(tr);
+  });
+  $('fcAdvice').textContent = d.offset === 0 ? (fc.advice || '') : '';
+
+  const m = fc.model || {}, v = m.validation;
+  const dir = az => ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'][Math.round(az / 22.5) % 16];
+  $('fcNote').textContent = [
+    fc.weather_fetched ? `Meteo Open-Meteo aggiornato alle ${hm(fc.weather_fetched)}.` : '',
+    m.tilt != null ? `Modello calibrato sullo storico: moduli inclinati ${m.tilt}°, orientati ${dir(m.azimuth)} (${m.azimuth}°), potenza equivalente ${nf(m.k, 1)} kWp.` : '',
+    v ? `Errore medio giornaliero ${nf(v.wape_pct, 0)}% (${nf(v.mae_kwh, 1)} kWh) sugli ultimi ${m.test_days} giorni, verificato con un modello calibrato senza di essi.` : '',
+    `Il consiglio considera un consumo di base di ${fc.base_w} W e non supera ${fc.limit_w} W in totale; "pessimistico" usa la stima bassa (P10).`,
+  ].filter(Boolean).join(' ');
+  renderAccuracy();
+  drawForecast();
+}
+
+function avgCloud(d) {
+  let s = 0, w = 0;
+  d.cloud.forEach((c, i) => { const p = d.fc[i] || 0; if (c != null) { s += c * (p + 1); w += p + 1; } });
+  return w ? s / w : null;
+}
+
+function renderAccuracy() {
+  const body = $('accBody'); body.replaceChildren();
+  const rows = fc.history.filter(r => r.actual != null);
+  if (!rows.length) {
+    const tr = el('tr'); const td = el('td', 'Le statistiche compaiono dal giorno dopo la prima previsione salvata.', 'note'); td.colSpan = 5; tr.append(td); body.append(tr);
+    return;
+  }
+  for (const r of rows.slice().reverse()) {
+    const ref = r.dayahead || r.morning, err = ref ? 100 * (ref.p50 - r.actual) / Math.max(1, r.actual) : null;
+    const f = x => x ? `${energy(x.p50)[0]} (${energy(x.p10)[0]}–${energy(x.p90)[0]})` : '—';
+    const tr = el('tr');
+    tr.append(el('td', r.date.split('-').reverse().join('/')), el('td', f(r.dayahead), 'num'), el('td', f(r.morning), 'num'),
+      el('td', energy(r.actual).join(' '), 'num'), el('td', err == null ? '—' : `${err > 0 ? '+' : ''}${nf(err, 0)}%`, 'num'));
+    body.append(tr);
+  }
+}
+
+function renderFcLegend(apps) {
+  const lg = $('fcLegend'); lg.replaceChildren();
+  const add = (style, txt) => { const s = document.createElement('span'); const i = document.createElement('i'); Object.assign(i.style, style); s.append(i, txt); lg.append(s); };
+  add({ width: '16px', height: '3px', background: css('--solar') }, 'Produzione prevista');
+  add({ width: '16px', height: '10px', background: css('--solar-band') }, 'Fascia probabile (P10–P90)');
+  if (fcDay === 0) add({ width: '16px', height: '3px', background: css('--series-1') }, 'Produzione reale');
+  add({ width: '16px', borderTop: `2px dashed ${css('--base')}` }, 'Consumo di base');
+  apps.forEach((p, i) => add({ width: '12px', height: '10px', background: css(APP_COLORS[i % 3]), opacity: .75, borderRadius: '2px' }, p.name));
+}
+
+function drawForecast() {
+  const [c, W, H] = setup(fcv);
+  const d = curDay(); if (!d) return;
+  const apps = d.plan.filter(p => p.status === 'ok');
+  renderFcLegend(apps);
+  // asse X: dall'alba (o dalle 7) a fine fascia utile
+  const lit = d.t.filter((t, i) => (d.p90[i] || 0) > 20);
+  const day0 = d.t[0];
+  let x0 = Math.min(lit.length ? lit[0] - 1800 : day0 + 7 * 3600, day0 + 7 * 3600);
+  let x1 = Math.max(lit.length ? lit[lit.length - 1] + 2700 : day0 + 20 * 3600, day0 + 20 * 3600, ...apps.map(p => p.end));
+  x0 = Math.floor(x0 / 3600) * 3600; x1 = Math.ceil(x1 / 3600) * 3600;
+  const m = { l: 50, r: 12, t: 10, b: 26 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  // carico: base + elettrodomestici impilati
+  const stack = d.t.map(() => fc.base_w), layers = [];
+  apps.forEach(p => {
+    const lo = stack.slice();
+    const j0 = d.t.indexOf(p.start);
+    p.profile.forEach((w, k) => { if (j0 + k < stack.length) stack[j0 + k] += w; });
+    layers.push([lo, stack.slice()]);
+  });
+  let hi = 0;
+  d.t.forEach((t, i) => { if (t >= x0 && t < x1) hi = Math.max(hi, d.p90[i] || 0, stack[i], d.act && d.act[i] || 0, d.fc[i] || 0); });
+  hi = Math.max(500, hi * 1.08);
+  const X = t => m.l + (t - x0) / (x1 - x0) * pw, Y = v => m.t + (1 - v / hi) * ph;
+  fgeom = { m, pw, ph, X, x0, x1 };
+  const ys = niceStep(hi, 5);
+  c.strokeStyle = css('--grid'); c.fillStyle = css('--text-muted'); c.lineWidth = 1; c.textAlign = 'right'; c.textBaseline = 'middle';
+  for (let v = 0; v <= hi; v += ys) { const y = Math.round(Y(v)) + .5; c.beginPath(); c.moveTo(m.l, y); c.lineTo(m.l + pw, y); c.stroke(); c.fillText(yLabel(v, ys, 'W'), m.l - 6, y); }
+  const hs = (x1 - x0) / 3600 > 12 ? 7200 : 3600;
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  for (let t = x0; t <= x1; t += hs) { const x = Math.round(X(t)) + .5; c.beginPath(); c.moveTo(x, m.t + ph); c.lineTo(x, m.t + ph + 4); c.stroke(); c.fillText(hm(t), x, m.t + ph + 7); }
+  c.save(); c.beginPath(); c.rect(m.l, m.t, pw, ph); c.clip();
+  const mid = i => X(d.t[i] + 450);
+  const idx = d.t.map((t, i) => i).filter(i => d.t[i] + 900 >= x0 && d.t[i] <= x1);
+  // carichi pianificati (aree a gradini)
+  layers.forEach(([lo, up], k) => {
+    c.fillStyle = css(APP_COLORS[k % 3]); c.globalAlpha = .55; c.beginPath();
+    idx.forEach((i, n) => { const xa = X(d.t[i]), xb = X(d.t[i] + 900); if (!n) c.moveTo(xa, Y(up[i])); else c.lineTo(xa, Y(up[i])); c.lineTo(xb, Y(up[i])); });
+    for (let n = idx.length - 1; n >= 0; n--) { const i = idx[n]; c.lineTo(X(d.t[i] + 900), Y(lo[i])); c.lineTo(X(d.t[i]), Y(lo[i])); }
+    c.closePath(); c.fill(); c.globalAlpha = 1;
+  });
+  // consumo di base
+  c.setLineDash([5, 4]); c.strokeStyle = css('--base'); c.lineWidth = 1.5;
+  c.beginPath(); c.moveTo(m.l, Y(fc.base_w)); c.lineTo(m.l + pw, Y(fc.base_w)); c.stroke(); c.setLineDash([]);
+  // fascia P10–P90 e previsione (solo futuro per oggi)
+  const fut = idx.filter(i => !d.act || d.act[i] == null);
+  if (fut.length) {
+    c.fillStyle = css('--solar-band'); c.beginPath();
+    fut.forEach((i, n) => n ? c.lineTo(mid(i), Y(d.p90[i])) : c.moveTo(mid(i), Y(d.p90[i])));
+    for (let n = fut.length - 1; n >= 0; n--) c.lineTo(mid(fut[n]), Y(d.p10[fut[n]]));
+    c.closePath(); c.fill();
+    c.strokeStyle = css('--solar'); c.lineWidth = 2.5; c.lineJoin = 'round'; c.beginPath();
+    fut.forEach((i, n) => n ? c.lineTo(mid(i), Y(d.p50[i])) : c.moveTo(mid(i), Y(d.p50[i]))); c.stroke();
+  }
+  if (d.act) {
+    const past = idx.filter(i => d.act[i] != null);
+    // previsione originale sul passato, per confronto
+    c.strokeStyle = css('--solar'); c.lineWidth = 1.5; c.setLineDash([3, 3]); c.beginPath();
+    past.forEach((i, n) => n ? c.lineTo(mid(i), Y(d.fc[i])) : c.moveTo(mid(i), Y(d.fc[i]))); c.stroke(); c.setLineDash([]);
+    c.strokeStyle = css('--series-1'); c.lineWidth = 2.5; c.beginPath();
+    past.forEach((i, n) => n ? c.lineTo(mid(i), Y(d.act[i])) : c.moveTo(mid(i), Y(d.act[i]))); c.stroke();
+    const now = Date.now() / 1000;
+    if (now > x0 && now < x1) { c.strokeStyle = css('--text-muted'); c.lineWidth = 1; c.beginPath(); c.moveTo(X(now), m.t); c.lineTo(X(now), m.t + ph); c.stroke();
+      c.fillStyle = css('--text-muted'); c.textAlign = 'left'; c.fillText('adesso', X(now) + 4, m.t + 2); }
+  }
+  // hover
+  if (fhoverX != null) {
+    const t = x0 + (fhoverX - m.l) / pw * (x1 - x0), i = d.t.findIndex(s => t >= s && t < s + 900);
+    if (i >= 0) {
+      c.strokeStyle = css('--text-muted'); c.lineWidth = 1; c.beginPath(); c.moveTo(Math.round(mid(i)) + .5, m.t); c.lineTo(Math.round(mid(i)) + .5, m.t + ph); c.stroke();
+      const tip = $('ftip'); tip.replaceChildren();
+      const add = (txt, cls) => { const x = el('div', txt, cls); tip.append(x); return x; };
+      add(`${hm(d.t[i])} → ${hm(d.t[i] + 900)}`, 't');
+      if (d.act && d.act[i] != null) { add(`Reale ${power(d.act[i]).join(' ')}`); add(`Previsto ${power(d.fc[i]).join(' ')}`); }
+      else { add(`Previsto ${power(d.p50[i]).join(' ')}`); add(`Probabile ${power(d.p10[i]).join(' ')} – ${power(d.p90[i]).join(' ')}`); }
+      const load = stack[i];
+      add(`Consumi ${power(load).join(' ')}${load > fc.base_w ? ' (con elettrodomestici)' : ' (base)'}`);
+      if (d.cloud[i] != null) add(`Nuvolosità ${nf(d.cloud[i], 0)}%`);
+      placeTip(tip, $('fwrap'), mid(i));
+    }
+  } else $('ftip').style.display = 'none';
+  c.restore();
+}
+
+fcv.addEventListener('pointermove', e => { fhoverX = px(e, fcv); drawForecast(); });
+fcv.addEventListener('pointerleave', () => { fhoverX = null; drawForecast(); });
+$('fcDays').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  pick('fcDays', b); fcDay = +b.dataset.d; if (fc) renderForecast();
+});
+window.addEventListener('resize', drawForecast);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawForecast);
+
+// impostazioni
+function renderSettings() {
+  if (!fc) return;
+  const f = $('appForm'); f.replaceChildren();
+  for (const a of fc.appliances) {
+    const row = el('div', null, 'form-row'); row.dataset.id = a.id;
+    const inp = (lbl, type, key, attrs = {}) => {
+      const l = el('label', lbl + ' '); const i = document.createElement('input'); i.type = type; i.dataset.k = key;
+      if (type === 'checkbox') i.checked = a[key]; else i.value = a[key];
+      Object.assign(i, attrs); l.append(i); return l;
+    };
+    row.append(el('b', a.name), inp('attivo', 'checkbox', 'enabled'), inp('durata (min)', 'number', 'duration_min', { min: 15, max: 600, step: 15 }),
+      inp('energia (kWh)', 'number', 'energy_kwh', { min: 0.05, max: 20, step: 0.05 }),
+      inp('dalle', 'time', 'earliest', { step: 900 }), inp('fine entro', 'time', 'latest_end', { step: 900 }));
+    f.append(row);
+  }
+  $('baseW').value = fc.base_w; $('limitW').value = fc.limit_w;
+}
+$('settings').addEventListener('toggle', () => { if ($('settings').open) renderSettings(); });
+$('saveApp').onclick = async () => {
+  const appliances = [...$('appForm').children].map(row => {
+    const o = { id: row.dataset.id };
+    for (const i of row.querySelectorAll('input')) o[i.dataset.k] = i.type === 'checkbox' ? i.checked : i.type === 'number' ? +i.value : i.value;
+    return o;
+  });
+  try {
+    const r = await fetch('../api/ftv/appliances', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base_w: +$('baseW').value, limit_w: +$('limitW').value, appliances }) });
+    const j = await r.json(); if (j.error) throw new Error(j.error);
+    $('savedMsg').textContent = '✓ salvato'; setTimeout(() => $('savedMsg').textContent = '', 3000);
+    await loadForecast(); renderSettings();
+  } catch (e) { $('savedMsg').textContent = '⚠ ' + e.message; }
+};
+
+load(); schedule();
+loadForecast();
+setInterval(() => { if (!document.hidden && !($('settings').open && document.activeElement && document.activeElement.closest('#settings'))) loadForecast(); }, 300000);
+if (location.hash === '#previsione') setTimeout(() => $('previsione').scrollIntoView(), 300);
+</script>
+</body>
+</html>
