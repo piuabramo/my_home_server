@@ -1,11 +1,14 @@
 """API della sezione fotovoltaico: /api/ftv/<route>. Le funzioni di calcolo leggono il DB in sola lettura."""
 import datetime as dt
 import json
+import logging
 import math
 import os
 import time
 
 from . import db, fronius, planner
+
+log = logging.getLogger("ftv.api")
 
 MAX_POINTS = 2000
 STEP = db.ARCHIVE_STEP
@@ -234,6 +237,7 @@ def handle_post(h, route, body):
     if route != "appliances":
         return False
     cfg = planner.save_config(json.loads(body or b"{}"))
+    log.info("Impostazioni elettrodomestici salvate da %s", h.user)
     h.send_json(200, {"ok": True, "base_w": cfg["base_w"], "limit_w": cfg["limit_w"]})
     return True
 

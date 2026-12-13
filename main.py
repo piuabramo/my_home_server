@@ -10,7 +10,7 @@ Un solo processo che contiene:
     ftv.forecast       meteo, previsione, calibrazione (in sottoprocesso), notifiche
 - il server web (porta 9000):
     /                  pagina unica a schede (web/index.html)
-    /voltage/ /ftv/    pagine delle singole sezioni (caricate dalle schede)
+    /voltage/ /ftv/ /gate/  pagine delle singole sezioni (caricate dalle schede)
     /api/...           API JSON, vedi GET /api
     /login             accesso (tutto il resto richiede login: cookie di sessione o token Bearer, vedi auth.py)
 
@@ -33,6 +33,8 @@ import ftv.archive
 import ftv.collector
 import ftv.db
 import ftv.forecast
+import gate.api
+import gate.db
 import voltage.api
 import voltage.collector
 import voltage.db
@@ -50,11 +52,12 @@ WORKERS = {
     "ftv.archive": ftv.archive.run,
     "ftv.forecast": ftv.forecast.run,
 }
-SECTIONS = {"voltage": voltage.api, "ftv": ftv.api}
+SECTIONS = {"voltage": voltage.api, "ftv": ftv.api, "gate": gate.api}
 PAGES = {  # percorso -> (file in web/, content-type)
     "/": ("index.html", "text/html; charset=utf-8"),
     "/voltage/": ("voltage.html", "text/html; charset=utf-8"),
     "/ftv/": ("ftv.html", "text/html; charset=utf-8"),
+    "/gate/": ("gate.html", "text/html; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
 }
@@ -80,6 +83,11 @@ API_INDEX = {
         "appliances": "GET /api/ftv/appliances · POST /api/ftv/appliances (salva le impostazioni)",
         "export.csv": "GET /api/ftv/export.csv?from&to&source=archive|samples",
     },
+    "gate": {
+        "open": "POST /api/gate/open — impulso al relè del cancello (oggi SIMULATO); 409 se già in corso, 429 se troppo presto",
+        "status": "GET /api/gate/status — modalità, durata impulso, ultima apertura",
+        "log": "GET /api/gate/log?limit&from&to — registro delle aperture",
+    },
 }
 
 stop = threading.Event()
@@ -99,7 +107,7 @@ def safe_next(n):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "MyHomeServer/1.0"
-    user = via = None
+    user = via = client = None
 
     def log_message(self, *a):
         pass
@@ -184,11 +192,11 @@ class Handler(BaseHTTPRequestHandler):
         if h.startswith("Bearer "):
             r = auth.check_token(h[7:].strip())
             if r:
-                self.user, self.via = r[0], "token"
+                self.user, self.via, self.client = r[0], "token", r[1]
         else:
             u = auth.check_session(self.cookie(auth.COOKIE))
             if u:
-                self.user, self.via = u, "session"
+                self.user, self.via, self.client = u, "session", "browser"
         return self.user is not None
 
     def deny(self, path):
@@ -245,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.deny(path)
         if path in PAGES:
             return self.page(*PAGES[path])
-        if path.rstrip("/") in ("/voltage", "/ftv"):
+        if path.rstrip("/") in ("/voltage", "/ftv", "/gate"):
             return self.redirect(path.rstrip("/") + "/", 301)
         if path in ("/api", "/api/"):
             return self.send_json(200, API_INDEX)
@@ -275,9 +283,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.via == "session" and not self.same_origin():
             return self.send_json(403, {"error": "origine non consentita"})
         parts = path.split("/")
-        if len(parts) == 4 and parts[1] == "api" and parts[2] == "ftv":
-            if ftv.api.handle_post(self, parts[3], self.read_body(20000)):
-                log.info("Impostazioni elettrodomestici salvate da %s", self.user)
+        if len(parts) == 4 and parts[1] == "api" and parts[2] in SECTIONS:
+            mod = SECTIONS[parts[2]]
+            if hasattr(mod, "handle_post") and mod.handle_post(self, parts[3], self.read_body(20000)):
                 return
         self.send_json(404, {"error": "not found"})
 
@@ -316,7 +324,7 @@ def health(detail=False):
 
 def summary():
     out = {"ts": int(time.time())}
-    for name, mod, db in (("voltage", voltage.api, voltage.db), ("ftv", ftv.api, ftv.db)):
+    for name, mod, db in (("voltage", voltage.api, voltage.db), ("ftv", ftv.api, ftv.db), ("gate", gate.api, gate.db)):
         try:
             conn = db.connect(readonly=True)
             try:
@@ -354,6 +362,7 @@ def main():
     # crea DB e schemi prima di avviare i thread (i lettori aprono in sola lettura)
     voltage.db.connect().close()
     ftv.db.connect().close()
+    gate.db.connect().close()
     if not auth.has_users():
         log.warning("Nessun utente configurato: nessuno può accedere. Crealo con: .venv/bin/python auth.py user add NOME")
 

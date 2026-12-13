@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cancello</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --surface-0: #f4f4f2; --surface-1: #fcfcfb; --border: #e3e2de;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #7a7974;
+  --accent: #2a78d6; --accent-bg: #e6effb; --warn: #b26a00; --warn-bg: #fbf1e1; --crit: #c62f2e; --good: #0a7a2f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface-0: #111110; --surface-1: #1a1a19; --border: #2d2d2b;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #8f8e86;
+    --accent: #3987e5; --accent-bg: #1d2a3b; --warn: #e0a030; --warn-bg: #2e2516; --crit: #e66767; --good: #3fbf62;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; }
+h1 { font-size: 20px; margin: 0 0 12px; font-weight: 600; }
+h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.sim { background: var(--warn-bg); color: var(--warn); border: 1px solid currentColor; border-radius: 10px;
+  padding: 10px 14px; margin-bottom: 16px; font-size: 13px; }
+.sim[hidden] { display: none; }
+.open { display: grid; justify-items: center; gap: 14px; padding: 24px 16px; }
+#btn { position: relative; width: 180px; height: 180px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--accent); color: #fff; font: 600 18px/1.2 inherit; touch-action: none; user-select: none;
+  -webkit-user-select: none; -webkit-touch-callout: none; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+#btn:disabled { opacity: .5; cursor: default; }
+#btn svg { position: absolute; inset: -8px; width: 196px; height: 196px; transform: rotate(-90deg); pointer-events: none; }
+#btn circle { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round;
+  stroke-dasharray: 597; stroke-dashoffset: 597; }
+#btn.holding circle { transition: stroke-dashoffset 1s linear; stroke-dashoffset: 0; }
+#btn span { display: block; font-size: 12px; font-weight: 400; opacity: .85; margin-top: 6px; }
+#result { min-height: 1.4em; font-weight: 600; text-align: center; }
+#result.ok { color: var(--good); } #result.err { color: var(--crit); }
+.hint { color: var(--text-muted); font-size: 12px; text-align: center; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+td.ok { color: var(--good); } td.ko { color: var(--crit); } td.na { color: var(--text-muted); }
+.empty { color: var(--text-muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cancello</h1>
+  <div class="sim" id="sim" hidden>Modalità <b>simulazione</b>: il relè non è ancora collegato, il comando viene solo registrato.</div>
+
+  <section class="card open">
+    <button id="btn" aria-describedby="hint">
+      <svg viewBox="0 0 196 196" aria-hidden="true"><circle cx="98" cy="98" r="95"/></svg>
+      Apri cancello<span>tieni premuto</span>
+    </button>
+    <div id="result" role="status" aria-live="polite"></div>
+    <div class="hint" id="hint">Tieni premuto il pulsante per 1 secondo. Ogni apertura viene registrata.</div>
+  </section>
+
+  <section class="card">
+    <h2>Ultime aperture</h2>
+    <div id="log"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const fmt = t => { const d = new Date(t * 1000); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+const RESULT = { ok: ['Aperto', 'ok'], error: ['Errore', 'ko'], busy: ['Già in corso', 'na'], cooldown: ['Troppo presto', 'na'] };
+const HOLD_MS = 1000;
+
+async function api(path, opts) {
+  const r = await fetch('../api/gate/' + path, opts);
+  if (r.status === 401) { window.top.location.href = '/login?next=' + encodeURIComponent(window.top.location.pathname + window.top.location.hash); throw new Error('login'); }
+  let body = null;
+  try { body = await r.json(); } catch (e) { /* risposta non JSON (es. errore del tunnel) */ }
+  return { status: r.status, body };
+}
+
+async function load() {
+  try {
+    const [st, lg] = await Promise.all([api('status'), api('log?limit=20')]);
+    if (st.body) $('sim').hidden = !st.body.simulated;
+    renderLog(lg.body || []);
+  } catch (e) { /* riprova al giro successivo */ }
+}
+
+function renderLog(rows) {
+  const box = $('log'); box.replaceChildren();
+  if (!rows.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'Nessuna apertura registrata.'; box.append(p); return; }
+  const t = document.createElement('table');
+  const head = t.createTHead().insertRow();
+  for (const h of ['Quando', 'Chi', 'Da', 'Esito']) { const th = document.createElement('th'); th.textContent = h; head.append(th); }
+  const tb = t.createTBody();
+  for (const r of rows) {
+    const tr = tb.insertRow();
+    const [txt, cls] = RESULT[r.result] || [r.result, 'na'];
+    for (const [v, c] of [[fmt(r.ts)], [r.user], [r.via === 'token' ? `app (${r.client})` : 'browser'],
+                          [txt + (r.simulated ? ' (simulato)' : ''), cls]]) {
+      const td = tr.insertCell(); td.textContent = v; if (c) td.className = c;
+      if (c === 'ko' && r.detail) td.title = r.detail;
+    }
+  }
+  box.append(t);
+}
+
+// pressione prolungata: l'apertura parte solo dopo HOLD_MS di pressione continua
+let holdTimer = null, sending = false;
+function startHold(e) {
+  e.preventDefault();
+  if (sending || holdTimer) return;
+  $('btn').classList.add('holding');
+  $('result').textContent = ''; $('result').className = '';
+  holdTimer = setTimeout(() => { holdTimer = null; $('btn').classList.remove('holding'); openGate(); }, HOLD_MS);
+}
+function cancelHold() {
+  if (!holdTimer) return;
+  clearTimeout(holdTimer); holdTimer = null;
+  $('btn').classList.remove('holding');
+}
+async function openGate() {
+  sending = true; $('btn').disabled = true;
+  $('result').className = ''; $('result').textContent = 'Apertura…';
+  if (navigator.vibrate) navigator.vibrate(60);
+  try {
+    const { status, body } = await api('open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (status === 200) {
+      $('result').className = 'ok';
+      $('result').textContent = body.simulated ? '✓ Comando inviato (simulazione)' : '✓ Cancello aperto';
+    } else {
+      $('result').className = 'err';
+      $('result').textContent = (body && body.error) || `Errore ${status}: server non raggiungibile`;
+    }
+  } catch (e) {
+    if (e.message !== 'login') { $('result').className = 'err'; $('result').textContent = 'Server non raggiungibile'; }
+  } finally {
+    sending = false; $('btn').disabled = false;
+    load();
+  }
+}
+const b = $('btn');
+b.addEventListener('pointerdown', startHold);
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, cancelHold);
+b.addEventListener('contextmenu', e => e.preventDefault());
+b.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) startHold(e); });
+b.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') cancelHold(); });
+b.addEventListener('click', e => e.preventDefault());
+
+load();
+setInterval(() => { if (!document.hidden && !window.frameElement?.hidden) load(); }, 15000);
+</script>
+</body>
+</html>

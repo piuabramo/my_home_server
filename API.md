@@ -5,9 +5,9 @@ Gli esempi sono risposte reali (array accorciati con `…`). Fonte di verità: i
 (`main.py`, `auth.py`, `voltage/api.py`, `ftv/api.py`, `ftv/planner.py`). Elenco sintetico sempre aggiornato:
 `GET /api`.
 
-Il server **legge soltanto** i dispositivi (Shelly per la tensione, inverter Fronius per il fotovoltaico):
-nessun endpoint accende o spegne qualcosa. L'unica scrittura è `POST /api/ftv/appliances` (impostazioni
-del pianificatore degli elettrodomestici).
+Il server legge i dispositivi (Shelly per la tensione, inverter Fronius per il fotovoltaico). Le scritture sono
+due: `POST /api/gate/open` (**apre il cancello**: impulso al relè, oggi simulato, vedi §4 "Cancello") e
+`POST /api/ftv/appliances` (impostazioni del pianificatore degli elettrodomestici).
 
 ---
 
@@ -110,7 +110,8 @@ Per i grafici chiedere `points` ≈ larghezza in pixel/2 (max 2000).
 | `voltage` | ultima lettura Shelly: `voltage` V, `freq` Hz, `current` A, `apower` W (potenza misurata dallo Shelly sulla sua linea). `null` se non ci sono dati; se `ts` è più vecchio di ~15 s lo Shelly non risponde |
 | `ftv.today_wh` | energia prodotta oggi (Wh) |
 | `ftv.last` | ultima lettura inverter: `pac` W, `status` codice Fronius (vedi §5), `err` codice errore (0 = nessuno), `status_txt` |
-| `voltage`/`ftv` | in caso di problema di una sezione: `{"error": "…"}` al posto dei dati |
+| `gate` | `{"simulated": true, "last": {…}}`: modalità del cancello e ultima apertura riuscita (`null` se nessuna), campi come in `/api/gate/log` |
+| `voltage`/`ftv`/`gate` | in caso di problema di una sezione: `{"error": "…"}` al posto dei dati |
 
 Suggerimenti UI: tensione fuori 207–253 V = critica; inverter "in produzione" se `status` ≠ -1 e `ts`
 recente (< 2 min); `err` ≠ 0 = avviso.
@@ -348,6 +349,44 @@ timestamp_utc,epoch,power_W,ac_V,ac_A,freq_Hz,dc_V,dc_A,day_Wh,total_Wh,status,e
 
 ---
 
+### Cancello (`/api/gate/…`)
+Apertura del cancello di casa con un impulso di 0,5 s su un relè. **Oggi il relè non è collegato: il server
+simula il comando** (`simulated: true`) — l'app deve mostrarlo chiaramente (es. "simulazione") finché
+`simulated` è `true`. Quando il relè sarà installato cambierà solo `simulated` → `false`: le API restano uguali.
+
+#### `POST /api/gate/open` — apre il cancello
+Corpo vuoto o `{}`. La risposta arriva dopo la fine dell'impulso (~0,5 s): usare un timeout di almeno 10 s.
+```json
+{"ok": true, "id": 12, "ts": 1797175434, "simulated": true, "pulse_s": 0.5}
+```
+| Codice | Significato | Corpo |
+|---|---|---|
+| 200 | impulso eseguito (o simulato) | come sopra |
+| 409 | un impulso è già in corso | `{"error": "impulso già in corso"}` |
+| 429 | meno di 3 s dall'apertura precedente | `{"error": "attendi 2 s tra due aperture", "retry_after": 2}` + intestazione `Retry-After` |
+| 502 | relè non raggiungibile / errore del dispositivo | `{"error": "relè non raggiungibile: …", "id": 13}` |
+| 401 | token non valido | |
+
+Regole per l'app:
+- **Mai ripetere automaticamente** la richiesta (niente retry di OkHttp/WorkManager su questo endpoint): un
+  timeout non dice se il cancello si è aperto; in caso di dubbio rileggere `GET /api/gate/status` (`last`).
+- Chiedere un gesto esplicito per aprire (pressione prolungata o conferma), mai da azioni accidentali; niente
+  aperture in background.
+- Ogni richiesta, anche rifiutata, viene registrata sul server con utente, nome del token e IP.
+
+#### `GET /api/gate/status`
+```json
+{"mode": "simulation", "simulated": true, "pulse_s": 0.5, "cooldown_s": 3.0, "busy": false,
+ "last": {"id": 12, "ts": 1797175434, "user": "abramo", "via": "token", "client": "telefono-abramo",
+          "ip": "93.x.x.x", "result": "ok", "simulated": 1, "detail": null}}
+```
+`busy` = impulso in corso; `last` = ultima apertura riuscita (`null` se nessuna).
+
+#### `GET /api/gate/log?limit&from&to` (limit 1–500, default 50; dal più recente)
+Array di righe come `last`. `result`: `ok`, `error` (dettaglio in `detail`), `busy` (rifiutata: impulso in
+corso), `cooldown` (rifiutata: troppo presto). `via`: `session` (browser, `client` = `browser`) o `token`
+(`client` = nome del token). `simulated`: 1 se il comando era simulato.
+
 ## 5. Stato dell'inverter (`status`)
 | Codice | `status_txt` |
 |---|---|
@@ -375,6 +414,7 @@ Usare `status_txt` per il testo; `err` ≠ 0 → errore in corso (dettagli in `/
 | Grafico energia | `energy?group=day|month|year&from=…` |
 | Previsione ed elettrodomestici | `forecast` (oggi = `days[offset=0]`, domani = `offset=1`) |
 | Impostazioni elettrodomestici | `GET appliances` → modifica → `POST appliances` → `GET forecast` |
+| Cancello | `GET gate/status` (avviso simulazione, ultima apertura) → gesto esplicito → `POST gate/open` → `GET gate/log` |
 
 ## 7. Prova rapida
 ```sh
@@ -385,4 +425,5 @@ curl -s -H "Authorization: Bearer $TOKEN" https://home.abramo.cloud/api/summary
 curl -s -H "Authorization: Bearer $TOKEN" "https://home.abramo.cloud/api/ftv/energy?group=month&from=0"
 ```
 Durante lo sviluppo usare un token dedicato (es. `token add sviluppo-app --user …`) e revocarlo alla fine.
-Non mandare `POST` di prova verso il server reale senza volerlo: le impostazioni salvate sono quelle vere.
+Non mandare `POST` di prova verso il server reale senza volerlo: le impostazioni salvate sono quelle vere e
+`POST /api/gate/open` **aprirà davvero il cancello** quando il relè sarà collegato.

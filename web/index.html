@@ -50,6 +50,7 @@ form.logout button:hover { color: var(--text-primary); }
   <div class="brand"><img src="icon.svg" alt=""><span>Casa</span></div>
   <a href="#tensione" role="tab" data-tab="tensione" data-src="voltage/">Tensione<small id="sumV"></small></a>
   <a href="#fotovoltaico" role="tab" data-tab="fotovoltaico" data-src="ftv/">Fotovoltaico<small id="sumF"></small></a>
+  <a href="#cancello" role="tab" data-tab="cancello" data-src="gate/">Cancello<small id="sumG"></small></a>
   <form class="logout" method="post" action="logout"><span id="who"></span><button type="submit">Esci</button></form>
 </nav>
 <div id="frames"></div>
@@ -106,6 +107,12 @@ async function summary() {
       sf.textContent = (live ? `${nf(f.last.pac / 1000, 2)} kW · ` : '') + `oggi ${nf((f.today_wh || 0) / 1000, 1)} kWh`;
       sf.className = f.last.err ? 'crit' : '';
     } else { sf.textContent = ''; }
+    const g = s.gate, sg = document.getElementById('sumG');
+    if (g && !g.error) {
+      const t = g.last && new Date(g.last.ts * 1000);
+      sg.textContent = (g.simulated ? 'simulazione' : '') + (t ? `${g.simulated ? ' · ' : ''}ultima ${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}` : '');
+      sg.className = g.simulated ? 'warn' : '';
+    }
   } catch (e) { /* server non raggiungibile: riprova al giro successivo */ }
 }
 summary();
