@@ -9,6 +9,12 @@ Il server legge i dispositivi (Shelly per la tensione, inverter Fronius per il f
 due: `POST /api/gate/open` (**apre il cancello**: impulso al relè, oggi simulato, vedi §4 "Cancello") e
 `POST /api/ftv/appliances` (impostazioni del pianificatore degli elettrodomestici).
 
+### Novità
+| Data | Modifica |
+|---|---|
+| 2026-12-13 | **Cancello**: `POST /api/gate/open`, `GET /api/gate/status`, `GET /api/gate/log`; campo `gate` in `/api/summary`. Oggi in simulazione (`simulated: true`), vedi §4 "Cancello" |
+| 2026-12-13 | Prima versione: tensione, fotovoltaico, autenticazione con token Bearer |
+
 ---
 
 ## 1. Indirizzi
@@ -76,12 +82,16 @@ Con il token aggiunge `started` (epoch) e `workers` (`{nome: bool}`). Utile per 
 | 400 | parametro non valido | `{"error": "from >= to"}`, `{"error": "metric non valida"}` … |
 | 401 | token mancante/errato/revocato | `{"error": "autenticazione richiesta"}` |
 | 404 | percorso sconosciuto | `{"error": "not found"}` |
+| 409 | cancello: impulso già in corso | `{"error": "impulso già in corso"}` |
+| 429 | cancello: troppo presto dopo l'apertura precedente | `{"error": "…", "retry_after": 2}` + `Retry-After` |
 | 500 | errore interno | `{"error": "…"}` |
 | 503 | database non ancora creato | `{"error": "database … non ancora creato"}` |
+| 502 | cancello: relè non raggiungibile | **JSON** `{"error": "relè non raggiungibile: …"}` |
 | 502/503/504/530 | **da Cloudflare**: server o tunnel non raggiungibile | pagina **HTML**, non JSON |
 
 Il client deve gestire corpi non-JSON (errori Cloudflare) e timeout: mostrare "server non raggiungibile"
-e riprovare con backoff.
+e riprovare con backoff — **tranne `POST /api/gate/open`, che non va mai ripetuto in automatico**. Per
+distinguere i due 502: corpo JSON con `error` = risposta del server, altrimenti errore del tunnel.
 
 ### Frequenza delle richieste
 I dati cambiano: tensione ogni 1 s, fotovoltaico ogni 5 s di giorno e 30 s di notte, storico FTV ogni 5 min,
@@ -326,7 +336,7 @@ testuale o `null`.
 `base_w` consumo di base della casa (W), `limit_w` potenza del contatore (W). `shape` = forma del ciclo
 (potenze relative per quarto d'ora), solo informativa.
 
-#### `POST /api/ftv/appliances` — salva le impostazioni (unica scrittura)
+#### `POST /api/ftv/appliances` — salva le impostazioni
 Corpo JSON (`Content-Type: application/json`, max 20 kB); tutti i campi facoltativi, quelli assenti restano
 invariati; gli elettrodomestici sono solo quelli esistenti (per `id`), non se ne possono aggiungere:
 ```json
