@@ -1,6 +1,6 @@
 # my_home_server
 Un unico servizio per la domotica di casa: unisce **voltage_meter** (tensione di rete) e **ftv_meater**
-(fotovoltaico), più il comando del **cancello** (relè, per ora simulato), in **un solo processo, su una sola porta (9000)**, con una pagina web a schede e un'API JSON
+(fotovoltaico), più il comando del **cancello** (relè Shelly 1 Mini Gen3), in **un solo processo, su una sola porta (9000)**, con una pagina web a schede e un'API JSON
 pensata anche per `my_home_app`. Solo libreria standard Python. **Tutto richiede il login** (vedi "Accesso"),
 anche dalla rete di casa: il servizio è pensato per essere raggiungibile da internet tramite tunnel cloudflared.
 
@@ -15,7 +15,7 @@ voltage/             sezione tensione (Shelly PM Mini Gen3 192.168.178.96, CEI E
 ftv/                 sezione fotovoltaico (Fronius Primo 192.168.178.35, previsioni Open-Meteo)
   db.py collector.py archive.py forecast.py calibrate.py planner.py fronius.py weather.py solar.py api.py
   appliances.json    impostazioni predefinite degli elettrodomestici
-gate/                cancello: relay.py (unico punto che comanda il relè; oggi SIMULAZIONE), db.py (registro), api.py
+gate/                cancello: relay.py (unico punto che comanda il relè: Shelly o simulazione), db.py (registro), api.py
 web/                 index.html (pagina a schede), login.html, voltage.html, ftv.html, gate.html, manifest + icona (PWA "Casa")
 data/                auth.db (utenti, sessioni, token; permessi 600), gate/gate.db (registro aperture), voltage/voltage.db, voltage/notifier_state.json, ftv/ftv.db, ftv/model.json,
                      ftv/appliances.json (impostazioni salvate dalla pagina)   — non versionata
@@ -79,7 +79,7 @@ Tutte in GET, JSON, con login (cookie o `Authorization: Bearer`). Senza: `401`.
 | `/api/me` | utente autenticato e modalità (`session` o `token`) |
 | `/api/voltage/stats`, `series`, `compliance`, `events`, `export.csv` | come nel vecchio voltage_meter (default ultima ora) |
 | `/api/ftv/stats`, `series`, `energy`, `events`, `status`, `forecast`, `appliances`, `export.csv` | come nel vecchio ftv_meater (default ultime 24 h) |
-| `POST /api/gate/open` | apre il cancello: impulso di 0,5 s al relè (**oggi simulato**, vedi "Cancello") |
+| `POST /api/gate/open` | apre il cancello: impulso di 0,5 s al relè (**apre davvero**, vedi "Cancello") |
 | `/api/gate/status`, `log` | modalità e ultima apertura; registro delle aperture |
 | `POST /api/ftv/appliances` | salva le impostazioni degli elettrodomestici (unica scrittura; nessun dispositivo comandato) |
 
@@ -92,16 +92,21 @@ Pulsante nella scheda "Cancello" (va **tenuto premuto 1 s**) o `POST /api/gate/o
 almeno 3 s tra due aperture (429 con `Retry-After`). Ogni richiesta, anche rifiutata, finisce nel registro
 `data/gate/gate.db` con utente, dispositivo (browser o nome del token), IP ed esito, e nel log del servizio.
 
-**Oggi è una simulazione** (`MHS_GATE_MODE=simulation`): nessun dispositivo viene comandato, la pagina lo
-segnala con un avviso. Quando arriva il relè Shelly si implementa la modalità reale in `gate/relay.py` (le note
-su come farlo sono nel file: impulso con `Switch.Set?...&toggle_after=0.5`, così lo spegnimento lo garantisce
-lo Shelly stesso) e si imposta `MHS_GATE_MODE` in `server.env`.
+Modalità (`MHS_GATE_MODE` in `server.env`, poi riavvio):
+- `simulation` (default): nessun dispositivo comandato, la pagina lo segnala con un avviso.
+- `shelly`: relè **Shelly 1 Mini Gen3** (`MHS_GATE_SHELLY_HOST=192.168.178.118`, uscita `MHS_GATE_SHELLY_ID=0`).
+  L'impulso è `Switch.Set?id=0&on=true&toggle_after=0.5`: lo spegnimento lo garantisce lo Shelly stesso anche se
+  rete o server cadono a metà. Prima dell'impulso si verifica che il contatto sia aperto, dopo che si sia
+  riaperto (altrimenti viene spento e l'avviso finisce nel registro). Senza risposta il comando **non** viene
+  ripetuto. Se allo Shelly si imposta una password: `MHS_GATE_SHELLY_PASSWORD` (digest SHA-256, utente admin).
+  `GET /api/gate/status` riporta in `relay` se lo Shelly risponde; la pagina avvisa se è offline.
 
 ## Configurazione (variabili d'ambiente, tutte facoltative)
 Per il servizio systemd vanno in `server.env` (vedi `server.env.example`).
 `MHS_PORT` (9000), `MHS_BIND` (0.0.0.0), `MHS_DATA` (./data), `MHS_TELEGRAM_ENV` (./telegram.env),
 `MHS_PUBLIC_URL` (indirizzo nei link Telegram, es. `https://casa.tuodominio.it`; default IP di casa:9000),
-`MHS_SESSION_DAYS` (30), `MHS_GATE_MODE` (simulation), `MHS_GATE_PULSE_S` (0.5), `MHS_GATE_COOLDOWN_S` (3);
+`MHS_SESSION_DAYS` (30), `MHS_GATE_MODE` (simulation | shelly), `MHS_GATE_SHELLY_HOST`, `MHS_GATE_SHELLY_ID` (0),
+`MHS_GATE_SHELLY_PASSWORD`, `MHS_GATE_SHELLY_TIMEOUT_S` (3), `MHS_GATE_PULSE_S` (0.5), `MHS_GATE_COOLDOWN_S` (3);
 come prima: `VM_SHELLY`, `VM_COMMIT_EVERY`, `FTV_HOST`, `FTV_DEVICE`, `FTV_INTERVAL`, `FTV_ARCHIVE_EVERY`,
 `FTV_LAT`, `FTV_LON`, `FTV_NOTIFY_MORNING`, `FTV_NOTIFY_EVENING`.
 

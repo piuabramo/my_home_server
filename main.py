@@ -35,6 +35,7 @@ import ftv.db
 import ftv.forecast
 import gate.api
 import gate.db
+import gate.relay
 import voltage.api
 import voltage.collector
 import voltage.db
@@ -84,8 +85,8 @@ API_INDEX = {
         "export.csv": "GET /api/ftv/export.csv?from&to&source=archive|samples",
     },
     "gate": {
-        "open": "POST /api/gate/open — impulso al relè del cancello (oggi SIMULATO); 409 se già in corso, 429 se troppo presto",
-        "status": "GET /api/gate/status — modalità, durata impulso, ultima apertura",
+        "open": "POST /api/gate/open — impulso al relè del cancello (Shelly, o simulato); 409 se già in corso, 429 se troppo presto",
+        "status": "GET /api/gate/status — modalità, durata impulso, stato del relè, ultima apertura",
         "log": "GET /api/gate/log?limit&from&to — registro delle aperture",
     },
 }
@@ -363,6 +364,10 @@ def main():
     voltage.db.connect().close()
     ftv.db.connect().close()
     gate.db.connect().close()
+    for problem in gate.relay.check_config():
+        log.error("Cancello: %s", problem)
+    log.info("Cancello: modalità %s%s", gate.relay.MODE,
+             f" (Shelly {gate.relay.SHELLY_HOST}, id {gate.relay.SHELLY_ID})" if gate.relay.MODE == "shelly" else "")
     if not auth.has_users():
         log.warning("Nessun utente configurato: nessuno può accedere. Crealo con: .venv/bin/python auth.py user add NOME")
 

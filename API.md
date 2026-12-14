@@ -6,13 +6,14 @@ Gli esempi sono risposte reali (array accorciati con `…`). Fonte di verità: i
 `GET /api`.
 
 Il server legge i dispositivi (Shelly per la tensione, inverter Fronius per il fotovoltaico). Le scritture sono
-due: `POST /api/gate/open` (**apre il cancello**: impulso al relè, oggi simulato, vedi §4 "Cancello") e
+due: `POST /api/gate/open` (**apre il cancello**: impulso al relè Shelly, vedi §4 "Cancello") e
 `POST /api/ftv/appliances` (impostazioni del pianificatore degli elettrodomestici).
 
 ### Novità
 | Data | Modifica |
 |---|---|
-| 2026-12-13 | **Cancello**: `POST /api/gate/open`, `GET /api/gate/status`, `GET /api/gate/log`; campo `gate` in `/api/summary`. Oggi in simulazione (`simulated: true`), vedi §4 "Cancello" |
+| 2026-12-14 | **Cancello reale**: relè Shelly collegato, `simulated` diventa `false` quando il server è in modalità `shelly`. Nuovo campo `relay` in `GET /api/gate/status`; in `log` il campo `detail` può contenere un avviso anche con `result: ok` |
+| 2026-12-13 | **Cancello**: `POST /api/gate/open`, `GET /api/gate/status`, `GET /api/gate/log`; campo `gate` in `/api/summary`. Inizialmente solo simulazione (`simulated: true`), vedi §4 "Cancello" |
 | 2026-12-13 | Prima versione: tensione, fotovoltaico, autenticazione con token Bearer |
 
 ---
@@ -360,21 +361,22 @@ timestamp_utc,epoch,power_W,ac_V,ac_A,freq_Hz,dc_V,dc_A,day_Wh,total_Wh,status,e
 ---
 
 ### Cancello (`/api/gate/…`)
-Apertura del cancello di casa con un impulso di 0,5 s su un relè. **Oggi il relè non è collegato: il server
-simula il comando** (`simulated: true`) — l'app deve mostrarlo chiaramente (es. "simulazione") finché
-`simulated` è `true`. Quando il relè sarà installato cambierà solo `simulated` → `false`: le API restano uguali.
+Apertura del cancello di casa con un impulso di 0,5 s sul relè (Shelly 1 Mini Gen3). Il server può essere in
+modalità **reale** (`simulated: false`: il cancello si apre davvero) o **simulazione** (`simulated: true`: nessun
+dispositivo comandato). L'app legge `simulated` da `GET /api/gate/status` e, quando è `true`, lo mostra
+chiaramente (es. "simulazione").
 
 #### `POST /api/gate/open` — apre il cancello
 Corpo vuoto o `{}`. La risposta arriva dopo la fine dell'impulso (~0,5 s): usare un timeout di almeno 10 s.
 ```json
-{"ok": true, "id": 12, "ts": 1797175434, "simulated": true, "pulse_s": 0.5}
+{"ok": true, "id": 12, "ts": 1797175434, "simulated": false, "pulse_s": 0.5}
 ```
 | Codice | Significato | Corpo |
 |---|---|---|
-| 200 | impulso eseguito (o simulato) | come sopra |
+| 200 | impulso eseguito (o simulato) | come sopra; può avere `"warning": "…"` se il relè non si è riaperto da solo (il server l'ha spento) o se la riapertura non è stata verificata: mostrarlo |
 | 409 | un impulso è già in corso | `{"error": "impulso già in corso"}` |
 | 429 | meno di 3 s dall'apertura precedente | `{"error": "attendi 2 s tra due aperture", "retry_after": 2}` + intestazione `Retry-After` |
-| 502 | relè non raggiungibile / errore del dispositivo | `{"error": "relè non raggiungibile: …", "id": 13}` |
+| 502 | relè non raggiungibile / errore del dispositivo (anche: relè già chiuso, quindi impulso non inviato) | `{"error": "relè non raggiungibile: …", "id": 13}`. Se il testo contiene "potrebbe essere partito" il comando è arrivato ma la risposta no: il cancello può essersi aperto |
 | 401 | token non valido | |
 
 Regole per l'app:
@@ -383,14 +385,20 @@ Regole per l'app:
 - Chiedere un gesto esplicito per aprire (pressione prolungata o conferma), mai da azioni accidentali; niente
   aperture in background.
 - Ogni richiesta, anche rifiutata, viene registrata sul server con utente, nome del token e IP.
+- L'app comanda il cancello **solo** tramite queste API, mai chiamando direttamente lo Shelly (192.168.178.118):
+  dall'esterno non è raggiungibile e una chiamata diretta salterebbe login, protezioni e registro.
 
 #### `GET /api/gate/status`
 ```json
-{"mode": "simulation", "simulated": true, "pulse_s": 0.5, "cooldown_s": 3.0, "busy": false,
+{"mode": "shelly", "simulated": false, "pulse_s": 0.5, "cooldown_s": 3.0, "busy": false,
+ "relay": {"reachable": true, "output": false},
  "last": {"id": 12, "ts": 1797175434, "user": "abramo", "via": "token", "client": "telefono-abramo",
-          "ip": "93.x.x.x", "result": "ok", "simulated": 1, "detail": null}}
+          "ip": "93.x.x.x", "result": "ok", "simulated": 0, "detail": null}}
 ```
 `busy` = impulso in corso; `last` = ultima apertura riuscita (`null` se nessuna).
+`relay`: `null` in simulazione; altrimenti `{"reachable": true, "output": false}` (`output` = contatto chiuso)
+oppure `{"reachable": false, "error": "…"}` se lo Shelly non risponde: in quel caso mostrare un avviso, l'apertura
+fallirebbe con 502. Il valore è letto al massimo ogni 10 s.
 
 #### `GET /api/gate/log?limit&from&to` (limit 1–500, default 50; dal più recente)
 Array di righe come `last`. `result`: `ok`, `error` (dettaglio in `detail`), `busy` (rifiutata: impulso in
@@ -424,7 +432,7 @@ Usare `status_txt` per il testo; `err` ≠ 0 → errore in corso (dettagli in `/
 | Grafico energia | `energy?group=day|month|year&from=…` |
 | Previsione ed elettrodomestici | `forecast` (oggi = `days[offset=0]`, domani = `offset=1`) |
 | Impostazioni elettrodomestici | `GET appliances` → modifica → `POST appliances` → `GET forecast` |
-| Cancello | `GET gate/status` (avviso simulazione, ultima apertura) → gesto esplicito → `POST gate/open` → `GET gate/log` |
+| Cancello | `GET gate/status` (avviso simulazione o relè offline, ultima apertura) → gesto esplicito → `POST gate/open` → `GET gate/log` |
 
 ## 7. Prova rapida
 ```sh
@@ -436,4 +444,4 @@ curl -s -H "Authorization: Bearer $TOKEN" "https://home.abramo.cloud/api/ftv/ene
 ```
 Durante lo sviluppo usare un token dedicato (es. `token add sviluppo-app --user …`) e revocarlo alla fine.
 Non mandare `POST` di prova verso il server reale senza volerlo: le impostazioni salvate sono quelle vere e
-`POST /api/gate/open` **aprirà davvero il cancello** quando il relè sarà collegato.
+`POST /api/gate/open` **apre davvero il cancello** (controllare `simulated` in `GET /api/gate/status`).

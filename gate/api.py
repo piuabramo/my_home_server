@@ -1,7 +1,7 @@
 """API del cancello: /api/gate/<route>.
 
 POST open    impulso al relè (apertura). Un impulso alla volta, almeno COOLDOWN_S tra due aperture.
-GET  status  modalità (simulazione o reale), durata impulso, ultima apertura
+GET  status  modalità (simulazione o reale), durata impulso, stato del relè, ultima apertura
 GET  log     registro delle aperture (chi, quando, da dove, esito)
 Ogni richiesta di apertura viene registrata, anche se rifiutata."""
 import logging
@@ -60,7 +60,7 @@ def open_gate(h):
             eid = _record(h, "error", relay.simulated(), str(e)[:200])
             log.error("Apertura cancello FALLITA (richiesta di %s via %s, %s): %s", h.user, h.client, h.client_ip(), e)
             return h.send_json(502, {"error": f"relè non raggiungibile: {e}", "id": eid})
-        eid = _record(h, "ok", res["simulated"])
+        eid = _record(h, "ok", res["simulated"], res.get("warning"))
         log.info("Cancello aperto%s da %s via %s (%s)", " (SIMULAZIONE)" if res["simulated"] else "",
                  h.user, h.client, h.client_ip())
         h.send_json(200, {"ok": True, "id": eid, "ts": int(_last_open), **res})
@@ -75,7 +75,8 @@ def handle_get(h, route, q):
     try:
         if route == "status":
             h.send_json(200, {"mode": relay.MODE, "simulated": relay.simulated(), "pulse_s": relay.PULSE_S,
-                              "cooldown_s": COOLDOWN_S, "busy": _lock.locked(), "last": last_ok(conn)})
+                              "cooldown_s": COOLDOWN_S, "busy": _lock.locked(), "relay": relay.health(),
+                              "last": last_ok(conn)})
         else:
             lim = min(500, max(1, int(q.get("limit", [50])[0])))
             sql, args = "", []

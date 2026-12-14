@@ -52,6 +52,7 @@ td.ok { color: var(--good); } td.ko { color: var(--crit); } td.na { color: var(-
 <main>
   <h1>Cancello</h1>
   <div class="sim" id="sim" hidden>Modalità <b>simulazione</b>: il relè non è ancora collegato, il comando viene solo registrato.</div>
+  <div class="sim" id="offline" hidden>Relè <b>non raggiungibile</b>: l'apertura probabilmente non funzionerà.</div>
 
   <section class="card open">
     <button id="btn" aria-describedby="hint">
@@ -85,7 +86,10 @@ async function api(path, opts) {
 async function load() {
   try {
     const [st, lg] = await Promise.all([api('status'), api('log?limit=20')]);
-    if (st.body) $('sim').hidden = !st.body.simulated;
+    if (st.body) {
+      $('sim').hidden = !st.body.simulated;
+      $('offline').hidden = !(st.body.relay && st.body.relay.reachable === false);
+    }
     renderLog(lg.body || []);
   } catch (e) { /* riprova al giro successivo */ }
 }
